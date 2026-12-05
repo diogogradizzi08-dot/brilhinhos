@@ -6,7 +6,7 @@
 import * as THREE from '../js/vendor/three.module.js';
 import { buildCreature } from '../js/creature3d.js';
 import { FAMILIES } from '../js/data.js';
-const q = new URLSearchParams(location.search); const page = +q.get('p') || 0; const st = q.get('st') == null ? 1 : +q.get('st'); const ang = +q.get('ang') || 0;
+const q = new URLSearchParams(location.search); const page = +q.get('p') || 0; const st = q.get('st') == null ? 1 : +q.get('st'); const ang = +q.get('ang') || 0; const zm = +q.get('z') || 1;
 const r = new THREE.WebGLRenderer({ canvas: c, antialias: true }); r.setPixelRatio(devicePixelRatio); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
 const sc = new THREE.Scene(); sc.background = new THREE.Color('#bfe6ff');
 sc.add(new THREE.HemisphereLight('#ffffff', '#6a8a5a', 1.5)); const d = new THREE.DirectionalLight('#fff', 2.3); d.position.set(2, 4, 3); sc.add(d);
@@ -15,6 +15,6 @@ const cols = fams.length <= 8 ? 4 : 8; const cam = new THREE.PerspectiveCamera(3
 fams.forEach((fid, i) => { const k = buildCreature({ sp: fid * 3 + st }); k.position.set((i % cols - (cols - 1) / 2) * 1.5, 0, -Math.floor(i / cols) * 1.7); k.rotation.y = ang + 0.35; sc.add(k); kids.push(k); });
 l.textContent = fams.map((f) => `${f}:${FAMILIES[f].arch}`).join(' · ');
 const rows = Math.ceil(fams.length / cols); const clock = new THREE.Clock();
-function loop() { requestAnimationFrame(loop); const w = innerWidth, h = innerHeight; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); cam.position.set(0, 2.6 + rows * 0.8, 6.5 + rows * 1.6); cam.lookAt(0, 0.4, -rows * 0.8); const t = clock.getElapsedTime(); for (const k of kids) k.userData.ctrl.update(t, 0.016); r.render(sc, cam); }
+function loop() { requestAnimationFrame(loop); const w = innerWidth, h = innerHeight; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); cam.position.set(0, (2.6 + rows * 0.8) / zm, (6.5 + rows * 1.6) / zm); cam.lookAt(0, 0.45, -rows * 0.8 / zm); const t = clock.getElapsedTime(); for (const k of kids) k.userData.ctrl.update(t, 0.016); r.render(sc, cam); }
 loop();
 </script></body></html>

@@ -17,7 +17,7 @@ const angTo = (cur, target, k) => cur + ((target - cur + Math.PI * 3) % (Math.PI
 const dimCache = new Map();
 function dimMat(m) {
   if (dimCache.has(m)) return dimCache.get(m);
-  const d = m.clone(); if (d.color) d.color.lerp(new THREE.Color('#a8b4c4'), 0.32).multiplyScalar(0.8);
+  const d = m.clone(); d.onBeforeCompile = m.onBeforeCompile; d.customProgramCacheKey = m.customProgramCacheKey; if (d.color) d.color.lerp(new THREE.Color('#a8b4c4'), 0.32).multiplyScalar(0.8);
   if (d.emissive) d.emissiveIntensity *= 0.2; dimCache.set(m, d); return d;
 }
 function dim(obj) { obj.traverse((o) => { if (o.isMesh && !o.userData.keep) o.material = Array.isArray(o.material) ? o.material.map(dimMat) : dimMat(o.material); }); }

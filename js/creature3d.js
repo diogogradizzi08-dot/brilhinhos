@@ -34,6 +34,11 @@ function skin(kind, c1, c2, over, pat, seed) {
   const map = canvasTex(W, H, (x) => {
     const rnd = mulberry(seed * 13 + kind.length * 7);
     x.fillStyle = c1; x.fillRect(0, 0, W, H);
+    if (kind === 'macio') {
+      const g0 = x.createLinearGradient(0, 0, 0, H); g0.addColorStop(0, shade(c1, 0, 0.02, -0.05)); g0.addColorStop(0.5, c1); g0.addColorStop(1, shade(c1, 0, -0.02, 0.07)); x.fillStyle = g0; x.fillRect(0, 0, W, H);
+      noiseDots(x, W, H, 500, 1.5, 3.5, shade(c1, 0, 0, -0.05), 0.05, 0.12, rnd); noiseDots(x, W, H, 400, 1.5, 3, shade(c1, 0, 0, 0.06), 0.05, 0.12, rnd);
+      return;
+    }
     // gradiente de barriga (parte de baixo da esfera = fim da textura)
     const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(0,0,0,0.18)'); g.addColorStop(0.55, 'rgba(0,0,0,0)'); g.addColorStop(1, c2 + 'aa'); x.fillStyle = g; x.fillRect(0, 0, W, H);
     const dk = shade(c1, 0, 0, -0.14), lt = shade(c1, 0, 0, 0.12);
@@ -103,10 +108,10 @@ function mat(color, o = {}) {
   const k = JSON.stringify([color, o.kind, o.c2, o.over, o.pat, o.seed, o.rough, o.metal, o.glow, o.op, o.emis, o.flat]);
   if (matCache.has(k)) return matCache.get(k);
   const p = { color: o.kind ? '#ffffff' : color, roughness: o.rough ?? 0.75, metalness: o.metal ?? 0, flatShading: !!o.flat };
-  if (o.kind) { const s = skin(o.kind, color, o.c2 || color, o.over, o.pat, o.seed || 1); p.map = s.map; p.bumpMap = s.map; p.bumpScale = 1.2; if (s.emis) { p.emissiveMap = s.emis; p.emissive = new THREE.Color(o.kind === 'lava' ? '#ff6a00' : o.over === 'eletrico' ? '#ffee55' : '#ffffff'); p.emissiveIntensity = 1.4; } }
+  if (o.kind) { const s = skin(o.kind, color, o.c2 || color, o.over, o.pat, o.seed || 1); p.map = s.map; p.bumpMap = s.map; p.bumpScale = o.kind === 'macio' ? 0.12 : 1.2; if (s.emis) { p.emissiveMap = s.emis; p.emissive = new THREE.Color(o.kind === 'lava' ? '#ff6a00' : o.over === 'eletrico' ? '#ffee55' : '#ffffff'); p.emissiveIntensity = 1.4; } }
   if (o.glow) { p.emissive = new THREE.Color(o.emis || color); p.emissiveIntensity = o.glow; }
   if (o.op) { p.transparent = true; p.opacity = o.op; p.depthWrite = false; }
-  const m = new THREE.MeshStandardMaterial(p);
+  const m = new THREE.MeshStandardMaterial(p); m.userData.base = color;
   matCache.set(k, m); return m;
 }
 export function toon(color, glow = 0) { return mat(color, { glow }); } // compatibilidade (cenário)
@@ -225,10 +230,11 @@ export function buildCreature(spec, opts = {}) {
   // o animal de verdade por trás do arquétipo (gato, tigre, panda, golfinho...) e as cores dele
   const kind = spec.npc ? spec.npc.arch : kindOf(arch, famObj?.id ?? 0, el);
   const [k1, k2, k3] = cuteColors({ el, shiny: opts.shiny }, kind, famObj, spec.npc);
-  const furM = mat(k1, { rough: 0.78 }), bellyM = mat(k2, { rough: 0.82 }), darkM = mat(k3, { rough: 0.72 });
+  const soft = spec.npc ? {} : { kind: 'macio', seed: 1 };
+  const furM = mat(k1, { rough: 0.78, ...soft }), bellyM = mat(k2, { rough: 0.82, ...soft }), darkM = mat(k3, { rough: 0.72 });
   const hornM = mat(el === 'gelo' ? '#e6fbff' : el === 'pedra' ? glow : el === 'eletrico' ? '#fff27a' : el === 'cosmo' ? '#d9c8ff' : '#f2e6cc', { rough: 0.35, glow: ['gelo', 'eletrico', 'cosmo', 'trovao'].includes(el) ? 0.35 : 0, emis: glow });
   const glowM = mat(glow, { glow: 1.6, rough: 0.4 });
-  const ctx = { b, rnd, el, stage, rar, arch, kind, c1: k1, c2: k2, c3: k3, glow, skinM: furM, furM, bellyM, secM: bellyM, darkM, hornM, glowM, npc: spec.npc, anim: { legs: [], tails: [], wings: [], eyes: [], spin: [], wave: [], flames: [], float: 0, head: null } };
+  const ctx = { b, rnd, el, stage, rar, arch, kind, fam: famObj?.id ?? 0, c1: k1, c2: k2, c3: k3, glow, skinM: furM, furM, bellyM, secM: bellyM, darkM, hornM, glowM, npc: spec.npc, anim: { legs: [], tails: [], wings: [], eyes: [], spin: [], wave: [], flames: [], float: 0, head: null } };
   const root = new THREE.Group(); const body = b.g(root); ctx.body = body;
   const plan = { sit: 'biped', bird: 'bird', sea: 'fish', snake: 'serpent', bug: 'insect' }[CUTE_PLAN[kind]] || 'quad';
   const R = buildCute(ctx, kind);
@@ -247,6 +253,7 @@ export function buildCreature(spec, opts = {}) {
     const sh = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.22, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; sh.userData.base = R.footR || 0.8; sh.scale.setScalar(sh.userData.base); root.add(sh); ctx.anim.shadow = sh;
   }
+  finishLook(ctx, root);
   const sc = [0.62, 0.85, 1.12][stage];
   root.scale.setScalar(sc);
   const ctrl = controller(ctx, plan);
@@ -294,6 +301,12 @@ const ringArc = (a) => gc('ring' + a, () => new THREE.TorusGeometry(1, 0.05, 6, 
 // ponto na superfície de uma cabeça (esfera de raio hr, um pouco achatada)
 const onHead = (hr, x, y, k = 0.96) => Math.sqrt(Math.max(0, hr * hr - x * x - y * y)) * k;
 
+function mixHSL(a, b, k) {
+  const A = new THREE.Color(a), Bc = new THREE.Color(b), ha = {}, hb = {}; A.getHSL(ha); Bc.getHSL(hb);
+  if (ha.s < 0.1) return '#' + A.lerp(Bc, k * 0.35).getHexString(); // branco/preto/cinza: só um toque
+  let dh = hb.h - ha.h; if (dh > 0.5) dh -= 1; if (dh < -0.5) dh += 1;
+  return '#' + new THREE.Color().setHSL((ha.h + dh * k + 1) % 1, THREE.MathUtils.clamp(ha.s + (hb.s - ha.s) * k + 0.06, 0, 1), ha.l + (hb.l - ha.l) * k * 0.5).getHexString();
+}
 function cuteColors(ctx, kind, famObj, npc) {
   const N = NAT[kind] || NAT.gato; let [c1, c2, c3, viva] = N;
   if (npc) return [npc.cor, shade(npc.cor, 0, -0.1, 0.18), shade(npc.cor, 0, 0, -0.25)];
@@ -302,7 +315,7 @@ function cuteColors(ctx, kind, famObj, npc) {
   const mix = (a, b, k) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString();
   const vary = ((famObj?.id || 0) * 37 % 9 - 4) * 0.012;
   if (viva <= 0.35) viva *= 0.5; // bicho de verdade: o elemento só tinge de leve (ele aparece nos detalhes)
-  c1 = shade(mix(c1, E[0], viva), vary, 0.04, 0); c2 = mix(c2, E[1], viva * 0.35); c3 = mix(c3, E[0], viva * 0.25);
+  c1 = shade(mixHSL(c1, E[0], viva), vary, 0.03, 0); c2 = mixHSL(c2, E[1], viva * 0.35); c3 = mixHSL(c3, E[0], viva * 0.4);
   if (ctx.shiny) { c1 = shade(c1, 0.45, 0.12, 0.05); c3 = shade(c3, 0.4, 0, 0); }
   return [c1, c2, c3];
 }
@@ -1050,37 +1063,38 @@ function orbit(ctx, parent, n, y, radius, fn, speed = 0.8) {
 }
 function elementParts(ctx, R) {
   const { b, el, stage } = ctx; const head = R.head, hr = R.headR; const backP = R.backParent;
+  const alt = altCrest(ctx, R);
   const top = R.top.toArray();
   const nb = Math.min(R.back.length, 2 + stage);
   const backs = R.back.slice(0, nb);
   switch (el) {
     case 'planta': {
       const lm = mat('#6fbf3a', { rough: 0.6 }); const lm2 = mat('#4f9d3a', { rough: 0.6 });
-      const g = b.g(head, top); for (const sx of [1, -1]) b.m(g, SHAPES.leaf, sx > 0 ? lm : lm2, [0, 0, 0], hr * (0.6 + stage * 0.2), [0, 0, -sx * 0.5]);
-      ctx.anim.spin.push({ g, wob: true });
+      if (!alt) { const g = b.g(head, top); for (const sx of [1, -1]) b.m(g, SHAPES.leaf, sx > 0 ? lm : lm2, [0, 0, 0], hr * (0.6 + stage * 0.2), [0, 0, -sx * 0.5]);
+      ctx.anim.spin.push({ g, wob: true }); }
       for (const p of backs) { const lg = b.g(backP, p.toArray()); for (let i = 0; i < 3; i++) b.m(lg, SHAPES.leaf, i % 2 ? lm : lm2, [0, 0, 0], 0.25 + stage * 0.1, [-0.6, (i / 3) * Math.PI * 2, 0.6]); }
       if (stage === 2) { const f = b.g(head, [hr * 0.5, hr * 0.6, hr * 0.2]); for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; b.m(f, G.sph, mat('#ffd34d'), [Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0], [0.06, 0.06, 0.02]); } }
       break; }
     case 'agua': {
       const fm = mat('#9fe0ff', { rough: 0.3, op: 0.85, glow: 0.3, emis: '#6ff0ff' });
-      if (!['peixe', 'arraia', 'serpente', 'enguia'].includes(ctx.arch)) { b.m(head, SHAPES.fin, fm, [0, hr * 0.7, -hr * 0.2], [hr * 1.1, hr * 1.1, 1], [0, Math.PI / 2, 0.3]); for (const p of backs) b.m(backP, SHAPES.fin, fm, p.toArray(), [0.35 + stage * 0.1, 0.35 + stage * 0.1, 1], [0, Math.PI / 2, 0]); }
+      if (!['peixe', 'arraia', 'serpente', 'enguia'].includes(ctx.arch)) { if (!alt) b.m(head, SHAPES.fin, fm, [0, hr * 0.7, -hr * 0.2], [hr * 1.1, hr * 1.1, 1], [0, Math.PI / 2, 0.3]); for (const p of backs) b.m(backP, SHAPES.fin, fm, p.toArray(), [0.35 + stage * 0.1, 0.35 + stage * 0.1, 1], [0, Math.PI / 2, 0]); }
       if (stage === 2) orbit(ctx, ctx.body, 5, R.height * 0.5, R.footR, (g, i) => b.m(g, G.sph, mat('#cdf3ff', { op: 0.5, rough: 0.1 }), [0, 0, 0], 0.06 + (i % 2) * 0.03));
       break; }
     case 'fogo': {
       const tip = R.tailTip;
       if (tip && R.tailParent) { const fg = b.g(R.tailParent, tip.toArray()); for (let i = 0; i < 3; i++) { const f = b.m(fg, SHAPES.flame, mat(i ? '#ffcc33' : '#ff5a1a', { glow: 1.6, emis: i ? '#ffcc33' : '#ff5a1a' }), [0, 0, 0], 0.25 + stage * 0.08 - i * 0.05, [0, i * 1.1, 0]); f.castShadow = false; ctx.anim.flames.push(f); } }
-      if (!(ctx.arch === 'felino')) { const fg = b.g(head, top); for (let i = 0; i < 2 + stage; i++) { const f = b.m(fg, SHAPES.flame, mat(i % 2 ? '#ffcc33' : '#ff6a2a', { glow: 1.6, emis: '#ff7a1a' }), [(i - (1 + stage) / 2) * hr * 0.25, 0, -i * 0.03], hr * (0.6 + stage * 0.15), [0, 0, (i - (1 + stage) / 2) * 0.3]); f.castShadow = false; ctx.anim.flames.push(f); } }
+      if (!(ctx.arch === 'felino') && !alt) { const fg = b.g(head, top); for (let i = 0; i < 2 + stage; i++) { const f = b.m(fg, SHAPES.flame, mat(i % 2 ? '#ffcc33' : '#ff6a2a', { glow: 1.6, emis: '#ff7a1a' }), [(i - (1 + stage) / 2) * hr * 0.25, 0, -i * 0.03], hr * (0.6 + stage * 0.15), [0, 0, (i - (1 + stage) / 2) * 0.3]); f.castShadow = false; ctx.anim.flames.push(f); } }
       break; }
     case 'vento': {
       const wm = mat('#ffffff', { rough: 0.9 });
       for (const p of backs) { const c = b.g(backP, p.toArray()); for (let i = 0; i < 3; i++) b.m(c, G.sph, wm, [i * 0.1 - 0.1, 0.05, Math.sin(i) * 0.05], 0.1 + stage * 0.03); }
-      if (!['ave', 'morcego', 'dragao', 'grifo', 'mariposa'].includes(ctx.arch)) for (const sx of [1, -1]) b.m(head, SHAPES.feather, wm, [sx * hr * 0.45, hr * 0.55, -hr * 0.2], [hr * 0.8, hr, hr], [-0.5, 0, -sx * 0.6]);
+      if (!alt && !['ave', 'morcego', 'dragao', 'grifo', 'mariposa'].includes(ctx.arch)) for (const sx of [1, -1]) b.m(head, SHAPES.feather, wm, [sx * hr * 0.45, hr * 0.55, -hr * 0.2], [hr * 0.8, hr, hr], [-0.5, 0, -sx * 0.6]);
       if (stage >= 1) { const ring = b.m(ctx.body, G.ring, mat('#e8f7ff', { op: 0.5 }), [0, R.height * 0.45, 0], [R.footR * 0.9, R.footR * 0.9, 1], [Math.PI / 2.2, 0, 0]); ring.castShadow = false; ctx.anim.spin.push({ g: ring, speed: 1.4, axis: 'z' }); }
       break; }
     case 'gelo': {
       const im = mat('#dffaff', { rough: 0.1, op: 0.85, glow: 0.25, emis: '#b8f4ff' });
       for (const p of backs) { const g = b.g(backP, p.toArray()); for (let i = 0; i < 2 + stage; i++) b.m(g, G.oct, im, [(i - 1) * 0.08, 0.1, (i % 2) * 0.05], [0.06 + stage * 0.02, 0.18 + stage * 0.08, 0.06 + stage * 0.02], [0, 0, (i - 1) * 0.35]); }
-      if (!ctx.arch.match(/cervo|golem/)) b.m(head, G.oct, im, top, [hr * 0.14, hr * (0.45 + stage * 0.2), hr * 0.14]);
+      if (!alt && !ctx.arch.match(/cervo|golem/)) b.m(head, G.oct, im, top, [hr * 0.14, hr * (0.45 + stage * 0.2), hr * 0.14]);
       break; }
     case 'pedra': {
       const rm = mat(ctx.c2, { kind: 'pedra', seed: 7, rough: 0.9, flat: true });
@@ -1091,23 +1105,187 @@ function elementParts(ctx, R) {
       break; }
     case 'eletrico': {
       const bm = mat('#fff27a', { glow: 1.4, emis: '#ffe23a', rough: 0.3 });
-      const bg = b.g(head, top, [0, Math.PI / 2, 0]);
-      const bolt = b.m(bg, SHAPES.bolt, bm, [0, hr * (0.25 + stage * 0.08), 0], hr * (0.35 + stage * 0.12)); bolt.castShadow = false;
+      if (!alt) { const bg = b.g(head, top, [0, Math.PI / 2, 0]);
+      const bolt = b.m(bg, SHAPES.bolt, bm, [0, hr * (0.25 + stage * 0.08), 0], hr * (0.35 + stage * 0.12)); bolt.castShadow = false; }
       if (R.tailTip && R.tailParent) { const t = b.m(R.tailParent, SHAPES.bolt, bm, R.tailTip.toArray(), 0.22 + stage * 0.08, [0, Math.PI / 2, 0.6]); t.castShadow = false; ctx.anim.spin.push({ g: t, wob: true }); }
       ctx.sparks = true;
       break; }
     case 'cosmo': {
       const sm = mat('#fff6d6', { glow: 2 });
       orbit(ctx, ctx.body, 3 + stage * 2, R.height * 0.8, R.footR * 0.75, (g) => { const s = b.m(g, SHAPES.star, sm, [0, 0, 0], 0.05 + stage * 0.015); s.castShadow = false; }, 0.6);
-      if (stage >= 1) { const ring = b.m(head, G.ring, mat('#c9b6ff', { glow: 0.8, op: 0.8 }), [0, hr * 0.2, 0], [hr * 1.5, hr * 1.5, 1], [Math.PI / 2 - 0.35, 0, 0.2]); ring.castShadow = false; }
+      if (stage >= 1 && !alt) { const ring = b.m(head, G.ring, mat('#c9b6ff', { glow: 0.8, op: 0.8 }), [0, hr * 0.2, 0], [hr * 1.5, hr * 1.5, 1], [Math.PI / 2 - 0.35, 0, 0.2]); ring.castShadow = false; }
       break; }
     case 'trovao': {
       const bm = mat('#7df9ff', { glow: 1.6, emis: '#7df9ff' });
-      const g = b.g(head, top, [0, Math.PI / 2, 0]); for (let i = -1; i <= 1; i++) { const s = b.m(g, SHAPES.bolt, bm, [0, hr * 0.3, i * hr * 0.35], hr * (0.3 + stage * 0.1) * (i ? 0.7 : 1), [i * 0.3, 0, 0]); s.castShadow = false; }
+      if (!alt) { const g = b.g(head, top, [0, Math.PI / 2, 0]); for (let i = -1; i <= 1; i++) { const s = b.m(g, SHAPES.bolt, bm, [0, hr * 0.3, i * hr * 0.35], hr * (0.3 + stage * 0.1) * (i ? 0.7 : 1), [i * 0.3, 0, 0]); s.castShadow = false; } }
       for (const p of backs) { const s = b.m(backP, SHAPES.bolt, bm, [p.x, p.y + 0.1, p.z], 0.14 + stage * 0.06, [0, Math.PI / 2, 0]); s.castShadow = false; }
       orbit(ctx, ctx.body, 4, R.height * 0.6, R.footR, (gg) => { const s = b.m(gg, SHAPES.bolt, bm, [0, 0, 0], 0.08); s.castShadow = false; }, 1.2);
       ctx.sparks = true;
       break; }
+  }
+}
+
+// ---------- enfeite próprio de cada família (rodada 17) ----------
+// cada elemento tem o enfeite clássico (variação 0) e outros desenhos; a família sorteia um, sempre o mesmo
+const famHash = (id, salt) => { let h = (Math.imul(id + 1, 2654435761) + salt * 7919) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822507) >>> 0; h ^= h >>> 13; return h >>> 0; };
+const glowMat = (c, e = c, g = 1.5) => mat(c, { glow: g, emis: e, rough: 0.35 });
+const CREST = {
+  planta: [
+    (ctx, head, hr, top, k) => { // flor de lado + uma folhinha
+      const { b } = ctx; const cols = ['#ff8ab8', '#ffffff', '#ffd34d', '#c89bff', '#ff7a5a']; const pc = cols[famHash(ctx.fam, 5) % cols.length];
+      const f = b.g(head, [hr * 0.44, top.y * 0.84, hr * 0.3], [0.25, 0.45, -0.35]); const pm = mat(pc, { rough: 0.55 });
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; b.m(f, G.sph, pm, [Math.cos(a) * hr * 0.16 * k, Math.sin(a) * hr * 0.16 * k, 0], [hr * 0.12 * k, hr * 0.08 * k, hr * 0.05 * k], [0, 0, a]); }
+      b.m(f, G.sph, mat(pc === '#ffd34d' ? '#ff9a3c' : '#ffd34d', { rough: 0.5 }), [0, 0, hr * 0.03], hr * 0.085 * k);
+      const lf = b.g(head, [-hr * 0.12, top.y * 0.95, 0]); b.m(lf, SHAPES.leaf, mat('#6fbf3a', { rough: 0.6 }), [0, 0, 0], hr * 0.55 * k, [0, 0, 0.45]); ctx.anim.spin.push({ g: lf, wob: true });
+    },
+    (ctx, head, hr, top, k) => { // chapéu de cogumelo
+      const { b } = ctx; const g = b.g(head, [hr * 0.08, top.y * 0.9, 0], [0, 0, -0.22]);
+      b.m(g, G.cyl, mat('#fff4e0', { rough: 0.7 }), [0, hr * 0.1 * k, 0], [hr * 0.1 * k, hr * 0.22 * k, hr * 0.1 * k]);
+      const rx = hr * 0.38 * k, ry = hr * 0.27 * k, y0 = hr * 0.19 * k;
+      b.m(g, G.dome, mat(famHash(ctx.fam, 9) % 2 ? '#ec4a3e' : '#b06ad8', { rough: 0.45 }), [0, y0, 0], [rx, ry, rx]);
+      b.m(g, G.cyl, mat('#fff4e0', { rough: 0.7 }), [0, y0, 0], [rx * 0.98, hr * 0.02, rx * 0.98]);
+      const dm = mat('#ffffff', { rough: 0.6 });
+      for (const [a, e] of [[0.3, 0.55], [1.9, 0.5], [3.4, 0.6], [4.8, 0.45], [0, 1.45]]) b.m(g, G.sph, dm, [Math.cos(a) * Math.cos(e) * rx, y0 + Math.sin(e) * ry, Math.sin(a) * Math.cos(e) * rx], [hr * 0.07 * k, hr * 0.035 * k, hr * 0.07 * k], [Math.sin(a) * (1.4 - e), 0, -Math.cos(a) * (1.4 - e)]);
+    },
+    (ctx, head, hr, top, k) => { // coroa de folhas com uma florzinha na frente
+      const { b } = ctx; const g = b.g(head, [0, top.y * 0.78, 0]); const lm = mat('#5fb83a', { rough: 0.6 }), lm2 = mat('#9ad84a', { rough: 0.6 });
+      for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; const p = b.g(g, [Math.cos(a) * hr * 0.4, 0, Math.sin(a) * hr * 0.4], [0, Math.PI / 2 - a, 0]); b.m(p, SHAPES.leaf, i % 2 ? lm : lm2, [0, 0, 0], hr * 0.4 * k, [0.45, 0, 0]); }
+      b.m(g, G.sph, mat('#ff8ab8', { rough: 0.5 }), [0, hr * 0.1, hr * 0.44], hr * 0.09 * k);
+    },
+  ],
+  fogo: [
+    (ctx, head, hr, top, k) => { // chifrinhos com a ponta em brasa
+      const { b } = ctx; const hm = mat('#5a3a34', { rough: 0.5 });
+      for (const sx of [1, -1]) { const g = b.g(head, [sx * hr * 0.36, top.y * 0.86, hr * 0.06], [0.15, 0, -sx * 0.38]); b.m(g, G.cone, hm, [0, hr * 0.2 * k, 0], [hr * 0.11 * k, hr * 0.4 * k, hr * 0.11 * k]);
+        const t = b.m(g, SHAPES.flame, glowMat('#ffcc33', '#ff8a1a', 1.6), [0, hr * 0.36 * k, 0], hr * 0.3 * k); t.castShadow = false; ctx.anim.flames.push(t); }
+    },
+    (ctx, head, hr, top, k) => { // topete de fogo em camadas + brasinhas nas bochechas
+      const { b } = ctx; const g = b.g(head, [0, top.y * 0.88, -hr * 0.05], [-0.35, 0, 0]);
+      [['#e8401a', 1, 0], ['#ff8a1a', 0.78, 0.02], ['#ffd34d', 0.52, 0.04]].forEach(([c, sz, z]) => { const f = b.m(g, SHAPES.flame, glowMat(c, '#ff7a1a', 1.5), [0, 0, z], hr * sz * k); f.castShadow = false; ctx.anim.flames.push(f); });
+      for (const sx of [1, -1]) { const x = sx * hr * 0.6, y = -hr * 0.05; b.m(head, G.sph, glowMat('#ffb03c', '#ff6a1a', 1.2), [x, y, onHead(hr, x, y, 0.97)], hr * 0.045).castShadow = false; }
+    },
+  ],
+  agua: [
+    (ctx, head, hr, top, k) => { // antena com uma bolha
+      const { b } = ctx; const tip = V(hr * 0.18, top.y + hr * 0.5 * k, hr * 0.22);
+      b.limb(head, ctx.furM, V(0, top.y * 0.9, 0), tip, hr * 0.035);
+      b.m(head, G.sph, mat('#bff0ff', { op: 0.55, rough: 0.05, glow: 0.4, emis: '#6ff0ff' }), tip.toArray(), hr * 0.17 * k).castShadow = false;
+      b.m(head, G.sph, HL, [tip.x - hr * 0.06, tip.y + hr * 0.07, tip.z + hr * 0.1 * k], hr * 0.035).castShadow = false;
+    },
+    (ctx, head, hr, top, k) => { // concha de lado
+      const { b } = ctx; const g = b.g(head, [hr * 0.42, top.y * 0.84, hr * 0.18], [0.2, 0.45, -0.5]); const cm = mat(famHash(ctx.fam, 7) % 2 ? '#ffb0c4' : '#fff0d8', { rough: 0.45 });
+      for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.34; b.m(g, G.sph, cm, [Math.sin(a) * hr * 0.15 * k, Math.cos(a) * hr * 0.15 * k, 0], [hr * 0.075 * k, hr * 0.21 * k, hr * 0.06 * k], [0, 0, -a]); }
+      b.m(g, G.sph, cm, [0, -hr * 0.03, 0], [hr * 0.1 * k, hr * 0.06 * k, hr * 0.06 * k]);
+    },
+    (ctx, head, hr, top, k) => { // gota de água flutuando
+      const { b } = ctx; const g = b.g(head, [0, top.y + hr * 0.42, 0]); const wm = mat('#7fd8ff', { op: 0.78, rough: 0.05, glow: 0.35, emis: '#6ff0ff' });
+      b.m(g, G.sph, wm, [0, 0, 0], hr * 0.2 * k).castShadow = false; b.m(g, G.cone, wm, [0, hr * 0.26 * k, 0], [hr * 0.168 * k, hr * 0.3 * k, hr * 0.168 * k]).castShadow = false;
+      b.m(g, G.sph, HL, [-hr * 0.07 * k, hr * 0.06 * k, hr * 0.15 * k], hr * 0.04 * k).castShadow = false; ctx.anim.spin.push({ g, speed: 0.8, axis: 'y' });
+    },
+  ],
+  gelo: [
+    (ctx, head, hr, top, k) => { // coroa de cristais
+      const { b } = ctx; const im = mat('#dffaff', { rough: 0.1, op: 0.9, glow: 0.3, emis: '#b8f4ff' }); const g = b.g(head, [0, top.y * 0.78, 0]);
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + Math.PI / 2; const tall = i === 0 ? 1.5 : 1; b.m(g, G.oct, im, [Math.cos(a) * hr * 0.42, hr * 0.12 * tall * k, Math.sin(a) * hr * 0.42], [hr * 0.08 * k, hr * 0.2 * tall * k, hr * 0.08 * k], [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3]); }
+    },
+    (ctx, head, hr, top, k) => { // floco de neve de lado
+      const { b } = ctx; const g = b.g(head, [hr * 0.44, top.y * 0.86, hr * 0.22], [0, 0.45, 0]); const fm = glowMat('#e6fbff', '#9fefff', 0.5);
+      for (let i = 0; i < 3; i++) b.m(g, G.box, fm, [0, 0, 0], [hr * 0.055 * k, hr * 0.56 * k, hr * 0.04 * k], [0, 0, (i * Math.PI) / 3]);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + Math.PI / 2; b.m(g, G.oct, fm, [Math.cos(a) * hr * 0.28 * k, Math.sin(a) * hr * 0.28 * k, 0], hr * 0.055 * k); }
+      ctx.anim.spin.push({ g, wob: true });
+    },
+  ],
+  eletrico: [
+    (ctx, head, hr, top, k) => { // duas antenas com bolinhas acesas
+      const { b } = ctx; const bm = glowMat('#fff27a', '#ffe23a', 1.5);
+      for (const sx of [1, -1]) { const a = V(sx * hr * 0.22, top.y * 0.86, 0), t = V(sx * hr * 0.48, top.y + hr * 0.45 * k, hr * 0.1); b.limb(head, ctx.darkM, a, t, hr * 0.035); b.m(head, G.sph, bm, t.toArray(), hr * 0.11 * k).castShadow = false; }
+    },
+    (ctx, head, hr, top, k) => { // nuvenzinha com raio
+      const { b } = ctx; const g = b.g(head, [0, top.y + hr * 0.5, 0]); const cm = mat('#ffffff', { rough: 0.9 });
+      for (const [x, y, z, r] of [[0, 0, 0, 0.22], [0.21, -0.05, 0, 0.16], [-0.21, -0.05, 0, 0.17], [0.07, 0.11, -0.05, 0.15]]) b.m(g, G.sph, cm, [x * hr * k, y * hr * k, z * hr * k], r * hr * k);
+      b.m(g, SHAPES.bolt, glowMat('#fff27a', '#ffe23a', 1.5), [0, -hr * 0.28 * k, hr * 0.05], hr * 0.2 * k).castShadow = false; ctx.anim.spin.push({ g, wob: true });
+    },
+  ],
+  vento: [
+    (ctx, head, hr, top, k) => { // redemoinho girando em cima da cabeça
+      const { b } = ctx; const g = b.g(head, [0, top.y + hr * 0.12, 0]); const wm = mat('#e8f7ff', { op: 0.85, rough: 0.6 });
+      for (let i = 0; i < 3; i++) { const r = hr * (0.36 - i * 0.09) * k; b.m(g, gc('swirl', () => new THREE.TorusGeometry(1, 0.14, 8, 28, Math.PI * 1.4)), wm, [0, i * hr * 0.14 * k, 0], r, [Math.PI / 2 - 0.45, 0, i * 1.3]).castShadow = false; }
+      ctx.anim.spin.push({ g, speed: 2.2, axis: 'y' });
+    },
+    (ctx, head, hr, top, k) => { // cata-vento colorido
+      const { b } = ctx; const st = b.g(head, [0, top.y * 0.9, 0]); b.m(st, G.cyl, ctx.darkM, [0, hr * 0.16 * k, 0], [hr * 0.03, hr * 0.32 * k, hr * 0.03]);
+      const pw = b.g(st, [0, hr * 0.34 * k, hr * 0.04]); const cs = ['#ff8ab8', '#6fc8ff', '#ffe36b', '#8ce07a'];
+      for (let i = 0; i < 4; i++) b.m(pw, SHAPES.leaf, mat(cs[i], { rough: 0.6 }), [0, 0, 0], hr * 0.34 * k, [0, 0, (i * Math.PI) / 2]);
+      b.m(pw, G.sph, mat('#ffffff'), [0, 0, hr * 0.03], hr * 0.05); ctx.anim.spin.push({ g: pw, speed: 3, axis: 'z' });
+    },
+  ],
+  pedra: [
+    (ctx, head, hr, top, k) => { // cristais brotando da cabeça
+      const { b } = ctx; const gm = mat(ctx.glow, { glow: 0.6, rough: 0.2, emis: ctx.glow }); const g = b.g(head, [hr * 0.1, top.y * 0.84, -hr * 0.05]);
+      for (const [x, h, z, r] of [[0, 0.32, 0, 0], [0.15, 0.2, 0.05, -0.45], [-0.13, 0.18, -0.03, 0.5]]) b.m(g, G.oct, gm, [x * hr * k, h * hr * 0.5 * k, z * hr], [hr * 0.08 * k, hr * h * k, hr * 0.08 * k], [0, 0, r]);
+    },
+    (ctx, head, hr, top, k) => { // chifre de pedra no focinho
+      const { b } = ctx; const rm = mat(shade(ctx.c3, 0, -0.1, 0.1), { rough: 0.85, flat: true });
+      b.m(head, G.cone, rm, [0, hr * 0.62, hr * 0.5], [hr * 0.15 * k, hr * 0.42 * k, hr * 0.15 * k], [0.55, 0, 0]);
+      b.m(head, G.cone, rm, [0, hr * 0.84, hr * 0.12], [hr * 0.1 * k, hr * 0.25 * k, hr * 0.1 * k], [0.2, 0, 0]);
+    },
+  ],
+  cosmo: [
+    (ctx, head, hr, top, k) => { // lua crescente flutuando
+      const { b } = ctx; const g = b.g(head, [hr * 0.28, top.y + hr * 0.32, 0], [0, 0, -0.5]);
+      b.m(g, gc('moon', () => new THREE.TorusGeometry(1, 0.34, 12, 32, Math.PI * 1.2)), glowMat('#fff3b0', '#ffe680', 1.2), [0, 0, 0], hr * 0.22 * k, [0, 0, -Math.PI * 0.1]).castShadow = false;
+      ctx.anim.spin.push({ g, wob: true });
+    },
+    (ctx, head, hr, top, k) => { // antena com estrela
+      const { b } = ctx; const t = V(-hr * 0.12, top.y + hr * 0.6 * k, hr * 0.1); b.limb(head, ctx.darkM, V(0, top.y * 0.9, 0), t, hr * 0.03);
+      const g = b.g(head, t.toArray()); b.m(g, SHAPES.star, glowMat('#fff6d6', '#fff6d6', 2), [0, 0, 0], hr * 0.18 * k).castShadow = false; ctx.anim.spin.push({ g, wob: true });
+    },
+  ],
+};
+CREST.trovao = CREST.eletrico;
+function altCrest(ctx, R) {
+  if (ctx.npc || !R.head) return false;
+  const opts = CREST[ctx.el]; if (!opts) return false;
+  const v = famHash(ctx.fam, 3) % (opts.length + 1); if (v === 0) return false; // 0 = o enfeite clássico do elemento
+  opts[v - 1](ctx, R.head, R.headR, R.top.clone(), 1 + ctx.stage * 0.22); return true;
+}
+
+// ---------- acabamento de desenho animado: contorno colorido e luz de borda (rodada 17) ----------
+// contorno: a malha por trás, empurrada para fora pela normal (espessura fixa no mundo, então bicho de
+// longe fica com traço fino); luz de borda: as beiradas clareiam na cor do próprio material (cara de pelúcia).
+const OLW = { value: 0.0085 };
+const INK = new THREE.Color('#2e2236');
+const olCache = new Map();
+function outlineMat(base) {
+  const c = new THREE.Color(base); const o = {}; c.getHSL(o); c.setHSL(o.h, Math.min(0.7, o.s * 0.85), Math.max(0.1, o.l * 0.34)); c.lerp(INK, 0.4);
+  const key = c.getHexString(); if (olCache.has(key)) return olCache.get(key);
+  const m = new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide });
+  m.onBeforeCompile = (sh) => { sh.uniforms.olw = OLW; sh.vertexShader = 'uniform float olw;\n' + sh.vertexShader.replace('#include <project_vertex>', 'vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );\nmvPosition.xyz += normalize( normalMatrix * normal ) * olw;\ngl_Position = projectionMatrix * mvPosition;'); };
+  m.customProgramCacheKey = () => 'bichoContorno';
+  olCache.set(key, m); return m;
+}
+const rimCache = new WeakMap();
+function withRim(m) {
+  if (rimCache.has(m)) return rimCache.get(m);
+  const r = m.clone();
+  r.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow( 1.0 - clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 ), 2.6 );\ntotalEmissiveRadiance += diffuseColor.rgb * rimF * 0.42 + vec3( rimF * 0.04 );'); };
+  r.customProgramCacheKey = () => 'bichoBorda';
+  rimCache.set(m, r); rimCache.set(r, r); return r;
+}
+function finishLook(ctx, root) {
+  if (ctx.b.sil) return;
+  root.updateMatrixWorld(true);
+  const eyes = new Set(ctx.anim.eyes); const list = []; const ws = new THREE.Vector3();
+  root.traverse((o) => { if (o.isMesh) list.push(o); });
+  for (const o of list) {
+    let p = o.parent, inEye = false; while (p) { if (eyes.has(p)) { inEye = true; break; } p = p.parent; }
+    const m = o.material; if (inEye || !m.isMeshStandardMaterial || m.transparent || m === EYE_DARK) continue;
+    o.material = withRim(m);
+    if (!o.castShadow || m.emissive.getHex() !== 0) continue; // peças que brilham e enfeites leves ficam sem traço
+    const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); o.getWorldScale(ws); const sMax = Math.max(ws.x, ws.y, ws.z);
+    if (g.boundingSphere.radius * sMax < 0.018) continue;
+    if (g.type === 'CapsuleGeometry' && g.parameters.radius * sMax < 0.012) continue;
+    const ol = new THREE.Mesh(g, outlineMat(m.userData.base || '#' + m.color.getHexString())); ol.castShadow = false; ol.raycast = () => {}; ol.userData.outline = true; o.add(ol);
   }
 }
 

@@ -343,3 +343,14 @@ companheiros, apelidos e o guia Raiozinho nos primeiros passos.
 - **Cores limpas**: o elemento tinge o bicho pelo matiz (HSL) em vez de misturar RGB, que dava tons barrentos.
 - **Enfeite próprio por família** (`CREST`): além do enfeite clássico do elemento, cada família sorteia (sempre igual) um desenho — flor, chapéu de cogumelo, coroa de folhas; chifrinhos em brasa, topete de fogo; antena com bolha, concha, gota; coroa de cristais, floco de neve; antenas acesas, nuvenzinha com raio; redemoinho, cata-vento; cristais, chifre de pedra; lua, antena com estrela. Cresce no Jovem e no Adulto.
 - `dev/bichos.html` ganhou `?z=` (aproximar).
+
+## Rodada 18 — bichos históricos e míticos
+
+- **24 famílias novas** (`MYTHIC` em data.js), 3 por elemento, entram **no fim da lista**: os 516 bichos que já existiam ficaram idênticos (mesmo número, nome, receita e habilidades — conferido contra a versão anterior). Cada uma tem nome próprio nas 3 formas e uma receita temática (um tipo só + itens comuns/comidas).
+  - 🌿 Dodô, Tricerátopo, Preguiça-gigante (Megatério) · 💧 Boto-cor-de-rosa (de chapéu), Plesiossauro, Megalodonte · 🔥 Salamandra, Boitatá, Fênix (lendária)
+  - 🌪️ Pterossauro, Pégaso, Quetzalcóatl · ❄️ Gliptodonte, Dente-de-Sabre, Yeti · 🪨 Trilobita, Estegossauro, Tricerátopo
+  - ⚡ Kitsune, Megalodonte elétrico, Pássaro-Trovão (lendário) · 🌌 Amonite, Kitsune celeste, Unicórnio (lendário)
+- Corpos novos no gerador 3D: babado e chifres, placas e espinhos na cauda, presas de sabre, 3/5/9 caudas (kitsune), chifre de unicórnio e crina arco-íris, carapaça com clava, guelras e pintas, pescoço comprido com nadadeiras, concha em espiral com tentáculos, chamas no corpo da cobra, leque de penas, cauda de penas compridas, bico de dodô, asas de pele e crista do pterossauro, gomos do trilobita.
+- Nos míticos a cor do animal manda: o elemento tinge pouco e nunca puxa para uma cor oposta (que passaria pelo rosa/roxo).
+- **Códice**: conta todos os bichos que não são de época (`CODEX_TOTAL` = 522). Os de sempre continuam #001–#450, os novos são #451–#522 e os de época ganharam a própria numeração (#E01…). Nova meta: 522 formas = 4 coroas. "Mestre do Códice" passou a pedir todas as formas.
+- Tipos de corpo depois: Terrestre 108 · Voador 42 · Anfíbio 24 · Aquático 22.

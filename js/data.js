@@ -1,5 +1,5 @@
 // Brilhinhos — todos os dados do jogo num lugar só: raridades, elementos, itens,
-// as 150 espécies (450 no Códice, com as evoluções), regiões, resgates e conquistas.
+// as espécies (150 de sempre + os históricos e míticos; cada uma com 3 formas no Códice), regiões, resgates e conquistas.
 
 export const RARITIES = {
   comum:    { nome: 'Comum',    cor: '#8fd46b', estrelas: 1, pontos: 1 },
@@ -143,6 +143,11 @@ const ARCH_SKILLS = {
   pinguim: ['regar', 'coletar'], peixe: ['regar'], tubarao: ['regar', 'coletar'], arraia: ['regar'], serpente: ['regar', 'coletar'],
   enguia: ['regar', 'energizar'], aguaviva: ['regar', 'encantar'], polvo: ['regar', 'coletar'], cervo: ['semear', 'coletar'],
   porcoespinho: ['semear', 'minerar'], grifo: ['coletar', 'cortar'], dragao: ['acender', 'cortar'],
+  dodo: ['coletar', 'semear'], fenix: ['acender', 'coletar'], passarotrovao: ['coletar', 'energizar'], pterossauro: ['coletar', 'cortar'],
+  triceratops: ['cortar', 'minerar'], estegossauro: ['cortar', 'minerar'], megaterio: ['cortar', 'coletar'], boto: ['regar', 'coletar'],
+  plesiossauro: ['regar', 'coletar'], megalodon: ['regar', 'cortar'], salamandra: ['acender', 'regar'], boitata: ['acender', 'coletar'],
+  pegaso: ['coletar', 'cortar'], quetzalcoatl: ['coletar', 'semear'], gliptodonte: ['minerar', 'regar'], dentesabre: ['cortar', 'coletar'],
+  yeti: ['cortar', 'minerar'], trilobita: ['minerar', 'regar'], kitsune: ['coletar', 'encantar'], amonite: ['regar', 'encantar'], unicornio: ['encantar', 'semear'],
 };
 const ALL_SKILLS = Object.keys(SKILLS);
 export const SKILL_COUNT = { comum: 1, incomum: 2, raro: 2, epico: 3, lendario: 3, mitico: 4 };
@@ -216,7 +221,6 @@ for (const el of ORDER) {
 }
 for (const [rar, arch, pre] of THUNDER) FAMILIES.push({ id: FAMILIES.length, el: 'trovao', rar, arch, pre, receita: null, fusao: true });
 export const BASE_FAMILIES = FAMILIES.length; // 150
-export const CODEX_TOTAL = BASE_FAMILIES * 3;  // 450
 // bichos de época: fantasias e cores especiais; ficam na equipe para sempre
 const SEASONAL = {
   natal: [['comum', 'gelo', 'pinguim', ['Pinguinoel', 'Pinguinatal', 'Pinguinoelzão'], ['gorro_natal', 'cachecol'], ['#2b3550', '#ffffff', '#ff4a4a']],
@@ -254,11 +258,46 @@ const SEASONAL_MORE = [
   ['natal', 'raro', 'gelo', 'lobo', ['Huskinoel', 'Huskineve', 'Huskinatal'], ['gorro_natal', 'cachecol'], ['#6a7080', '#ffffff', '#ff4a4a'], ['enfeite', 'enfeite', 'barra']],
 ];
 for (const [tema, rar, el, arch, nomes, fantasia, cores, receita] of SEASONAL_MORE) FAMILIES.push({ id: FAMILIES.length, el, rar, arch, pre: nomes[0], receita, fusao: false, tema, fantasia, cores, archs: [arch, arch, arch], nomes });
+// ---------- bichos históricos e míticos (rodada 18) ----------
+// entram no fim da lista (os bichos que já existem não mudam de número) e contam no Códice;
+// cada um tem nome próprio nas 3 formas e uma receita temática (um tipo só + itens comuns)
+const MYTHIC = [
+  ['planta', 'incomum', 'dodo', ['Dodinho', 'Dodô', 'Dodorei'], ['cogumelo', 'fruta', 'morango']],
+  ['planta', 'raro', 'triceratops', ['Tricerim', 'Tricerafolha', 'Triceramata'], ['semente', 'trevo', 'alface']],
+  ['planta', 'epico', 'megaterio', ['Preguicinha', 'Preguiçona', 'Megatério'], ['semente', 'semente', 'fruta']],
+  ['agua', 'incomum', 'boto', ['Botinho', 'Boto', 'Botorrosa'], ['onda', 'peixe', 'concha']],
+  ['agua', 'raro', 'plesiossauro', ['Nessinha', 'Plesio', 'Nessielenda'], ['tridente', 'onda', 'camarao']],
+  ['agua', 'epico', 'megalodon', ['Megadentinho', 'Megadente', 'Megalodonte'], ['tridente', 'tridente', 'peixe']],
+  ['fogo', 'incomum', 'salamandra', ['Salamim', 'Salamandra', 'Salamagma'], ['pimenta', 'brasa', 'tomate']],
+  ['fogo', 'raro', 'boitata', ['Boitatinha', 'Boitatá', 'Boitatazão'], ['vulcao', 'pimenta', 'madeira']],
+  ['fogo', 'lendario', 'fenix', ['Fenixinha', 'Fênix', 'Fênix-Sol'], ['vulcao', 'vulcao', 'coroa']],
+  ['vento', 'incomum', 'pterossauro', ['Pterinho', 'Pterossauro', 'Pterodáctilo'], ['nuvem', 'pena', 'girassol']],
+  ['vento', 'raro', 'pegaso', ['Pegasinho', 'Pégaso', 'Pégaso-Real'], ['tornado', 'pena', 'cenoura']],
+  ['vento', 'epico', 'quetzalcoatl', ['Quetzinho', 'Quetzal', 'Quetzalcóatl'], ['tornado', 'tornado', 'pena']],
+  ['gelo', 'incomum', 'gliptodonte', ['Gliptinho', 'Gliptodonte', 'Gliptocastelo'], ['neve', 'floco', 'alface']],
+  ['gelo', 'raro', 'dentesabre', ['Sabrezinho', 'Dente-de-Sabre', 'Smilodonte'], ['cristal', 'neve', 'espetinho']],
+  ['gelo', 'epico', 'yeti', ['Yetizinho', 'Yeti', 'Abominável'], ['cristal', 'cristal', 'mingau']],
+  ['pedra', 'incomum', 'trilobita', ['Trilobim', 'Trilobita', 'Trilobitão'], ['fossil', 'fossil', 'ferro']],
+  ['pedra', 'raro', 'estegossauro', ['Estegim', 'Estego', 'Estegossauro'], ['gema', 'fossil', 'madeira']],
+  ['pedra', 'epico', 'triceratops', ['Tricerrocha', 'Triceratopo', 'Tricerarrei'], ['gema', 'gema', 'fossil']],
+  ['eletrico', 'incomum', 'kitsune', ['Kitsunim', 'Kitsune', 'Novecaudas'], ['ima', 'faisca', 'morango']],
+  ['eletrico', 'raro', 'megalodon', ['Megachoquinho', 'Megavolt', 'Megalodínamo'], ['tempestade', 'ima', 'peixe']],
+  ['eletrico', 'lendario', 'passarotrovao', ['Trovinho', 'Pássaro-Trovão', 'Trovão-Rei'], ['tempestade', 'tempestade', 'coroa']],
+  ['cosmo', 'incomum', 'amonite', ['Amonim', 'Amonite', 'Amonigaláxia'], ['lua', 'lua', 'fruta']],
+  ['cosmo', 'raro', 'kitsune', ['Kitsulua', 'Kitsunestrela', 'Kitsuneceleste'], ['cometa', 'lua', 'girassol']],
+  ['cosmo', 'lendario', 'unicornio', ['Unicorninho', 'Unicórnio', 'Unicórnio-Íris'], ['cometa', 'cometa', 'coroa']],
+];
+for (const [el, rar, arch, nomes, receita] of MYTHIC) FAMILIES.push({ id: FAMILIES.length, el, rar, arch, pre: nomes[0], receita, fusao: false, mitico: true, archs: [arch, arch, arch], nomes });
+// o Códice conta todos os bichos que não são de época (os 150 de sempre + os novos)
+export const CODEX_TOTAL = FAMILIES.filter((f) => !f.tema).length * 3;
+// número de cada forma no Códice: os de sempre continuam #001–#450, os novos seguem depois; os de época têm a própria contagem
+const CODEX_NO = new Map(); { let n = 0, e = 0; for (const f of FAMILIES) for (let s = 0; s < 3; s++) CODEX_NO.set(f.id * 3 + s, f.tema ? 'E' + String(++e).padStart(2, '0') : String(++n).padStart(3, '0')); }
+export const codexNo = (spId) => '#' + (CODEX_NO.get(spId) || '???');
 // cada item puxa para alguns animais (a mistura escolhe o bicho, não só o elemento)
 export const ITEM_ARCH = {
   madeira: ['urso', 'macaco', 'cervo', 'porcoespinho', 'javali', 'coruja'], fruta: ['macaco', 'coelho', 'ave', 'morcego', 'urso'], ferro: ['golem', 'besouro', 'rinoceronte', 'tartaruga', 'escorpiao'],
   barra: ['golem', 'dino', 'rinoceronte', 'dragao'], orvalho: ['aguaviva', 'mariposa', 'coruja', 'peixe', 'sapo'], seixo: ['tartaruga', 'golem', 'lagarto', 'crocodilo', 'hipopotamo'],
-  gema: ['dragao', 'grifo', 'serpente', 'felino'], runa: ['dragao', 'grifo', 'cavalo', 'mamute'], cenoura: ['coelho', 'cavalo', 'javali'], alface: ['tartaruga', 'coelho', 'lagarto'],
+  fossil: ['trilobita', 'estegossauro', 'triceratops', 'gliptodonte'], gema: ['dragao', 'grifo', 'serpente', 'felino'], runa: ['dragao', 'grifo', 'cavalo', 'mamute'], cenoura: ['coelho', 'cavalo', 'javali'], alface: ['tartaruga', 'coelho', 'lagarto'],
   morango: ['ave', 'macaco', 'raposa'], tomate: ['javali', 'sapo', 'lontra'], girassol: ['ave', 'mariposa', 'cervo'], espetinho: ['lobo', 'raposa', 'felino'], mingau: ['urso', 'pinguim', 'lontra'], torta: ['urso', 'felino', 'lobo'],
 };
 // o guarda-roupa dos bichos (as fantasias de época não entram aqui: essas ficam sempre)
@@ -402,7 +441,7 @@ export const ACHIEVEMENTS = [
   { id: 'cod25', nome: 'Colecionador', desc: 'Descubra 50 formas no Códice', icone: '📖' },
   { id: 'cod50', nome: 'Explorador', desc: 'Descubra 150 formas no Códice', icone: '🧭' },
   { id: 'cod100', nome: 'Sábio das Feras', desc: 'Descubra 300 formas no Códice', icone: '🎓' },
-  { id: 'cod150', nome: 'Mestre do Códice', desc: 'Descubra as 450 formas', icone: '👑' },
+  { id: 'cod150', nome: 'Mestre do Códice', desc: `Descubra todas as ${CODEX_TOTAL} formas`, icone: '👑' },
   { id: 'construtor', nome: 'Construtor', desc: 'Construa a Bancada de Trabalho', icone: '🛠️' },
   { id: 'fazendeiro', nome: 'Fazendeiro', desc: 'Colha 20 frutas', icone: '🍎' },
   { id: 'lenhador', nome: 'Lenhador', desc: 'Junte 50 madeiras', icone: '🪓' },

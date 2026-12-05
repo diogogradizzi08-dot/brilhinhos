@@ -2,7 +2,7 @@
 // automático (plantação, corte, mineração, forno), base (bancada e construções),
 // evolução, pedidos, resgates, presente do dia e Fusão do Trovão.
 import { ITEMS, RARITIES, RARITY_ORDER, FAMILIES, SPECIES, RECIPE_INDEX, recipeKey, REGIONS, EL_ITEMS,
-  EVOLVE_AT, EVOLVE_COST, ACHIEVEMENTS, ITEM_ARCH, GUIDE_SPECIES, ELEMENT_ORDER, skillsOf, yieldOf, BUILDINGS, CROPS, CRAFTS, SKILLS, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, SPECIAL_ITEM, COOKS } from './data.js';
+  EVOLVE_AT, EVOLVE_COST, ACHIEVEMENTS, ITEM_ARCH, GUIDE_SPECIES, ELEMENT_ORDER, skillsOf, yieldOf, BUILDINGS, CROPS, CRAFTS, SKILLS, FORGE_MIN, CODEX_TOTAL, isSeasonal, THEME_ITEM, SPECIAL_ITEM, COOKS } from './data.js';
 import { zoneResources, neighbors, insideOpen, MAX_ZONES, NPC_SPOT, ZONE_ORDER, pondsOf, resVariant } from './world.js';
 import { themeOn, THEMES } from './season.js';
 import { defaultKid, guessGender, fitGender } from './kidlook.js';
@@ -305,12 +305,12 @@ export function elementChances(items) {
 const openElements = () => REGIONS.filter((r) => S.regioes[r.id].aberta).map((r) => r.el);
 
 // ---------- códice ----------
-export const discoveredCount = () => Object.keys(S.descobertos).filter((k) => +k < CODEX_TOTAL).length;
-export const seasonalCount = () => Object.keys(S.descobertos).filter((k) => +k >= CODEX_TOTAL).length;
-const CODEX_GOALS = [[25, 'brilho', 1], [75, 'runa', 1], [150, 'coroa', 1], [250, 'runa', 2], [350, 'coroa', 2], [450, 'coroa', 3]];
+export const discoveredCount = () => Object.keys(S.descobertos).filter((k) => !isSeasonal(+k)).length;
+export const seasonalCount = () => Object.keys(S.descobertos).filter((k) => isSeasonal(+k)).length;
+const CODEX_GOALS = [[25, 'brilho', 1], [75, 'runa', 1], [150, 'coroa', 1], [250, 'runa', 2], [350, 'coroa', 2], [450, 'coroa', 3], [CODEX_TOTAL, 'coroa', 4]];
 function checkCodex() {
   const n = discoveredCount();
-  if (n >= 50) achieve('cod25'); if (n >= 150) achieve('cod50'); if (n >= 300) achieve('cod100'); if (n >= 450) achieve('cod150');
+  if (n >= 50) achieve('cod25'); if (n >= 150) achieve('cod50'); if (n >= 300) achieve('cod100'); if (n >= CODEX_TOTAL) achieve('cod150');
   S.codexPremios ||= {};
   for (const [meta, item, q] of CODEX_GOALS) {
     if (n >= meta && !S.codexPremios[meta]) {

@@ -1,6 +1,6 @@
 // Brilhinhos — as telas: Mapa, Forja do Trovão, Fazendinha, Equipe, Códice e Pedidos.
 import * as G from './game.js';
-import { ITEMS, CROPS, RES_INFO, RES_EL_NAME, WARDROBE, WARDROBE_COLORS, RARITIES, RARITY_ORDER, ELEMENTS, ELEMENT_ORDER, FAMILIES, SPECIES, REGIONS, ACHIEVEMENTS, EVOLVE_AT, EVOLVE_COST, GROW_ITEM, EL_ITEMS, GUIDE_SPECIES, SKILLS, skillsOf, yieldOf, BUILDINGS, CRAFTS, SKILL_COUNT, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, isSeasonal, COOKS } from './data.js';
+import { ITEMS, CROPS, RES_INFO, RES_EL_NAME, WARDROBE, WARDROBE_COLORS, RARITIES, RARITY_ORDER, ELEMENTS, ELEMENT_ORDER, FAMILIES, SPECIES, REGIONS, ACHIEVEMENTS, EVOLVE_AT, EVOLVE_COST, GROW_ITEM, EL_ITEMS, GUIDE_SPECIES, SKILLS, skillsOf, yieldOf, BUILDINGS, CRAFTS, SKILL_COUNT, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, isSeasonal, COOKS, codexNo } from './data.js';
 import { initStage, setScene, nestScene, showcaseScene, thumb, rayAt, toScreen, kidShowcaseScene, kidThumb } from './stage3d.js';
 import { farmScene } from './farm3d.js';
 import { ALL_ZONES, zoneResources, pondsOf, resVariant } from './world.js';
@@ -418,7 +418,7 @@ function renderNinho(sc, arg) {
     const st = h('span', { class: 'stars pop-stars', style: 'font-size:28px' }, ...Array.from({ length: RARITIES[s.rar].estrelas }, (_, i) => h('i', { style: `animation-delay:${0.3 + i * 0.2}s` }, '★')));
     const card = h('div', { class: 'card reveal' + (wide ? ' side' : ''), style: `--rc:${rc}` },
       h('div', { class: 'row wrap', style: 'justify-content:center' },
-        h('span', { class: 'chip num' }, '#' + String(s.id + 1).padStart(3, '0') + ' / 450'),
+        h('span', { class: 'chip num' }, codexNo(s.id) + (isSeasonal(s.id) ? '' : ' / ' + CODEX_TOTAL)),
         res.novo ? h('span', { class: 'tag-new' }, 'NOVO!') : null, rarBadge(s.rar), st, a.shiny ? h('span', { class: 'chip shiny' }, '✨ Cintilante!') : null),
       h('div', { class: 'row wrap', style: 'justify-content:center;margin-top:6px' }, elChip(s.el), h('span', { class: 'chip' }, '⚡ ', ELEMENTS[s.el].dom), h('span', { class: 'chip' }, s.estagio)),
       workPanel(a.sp),
@@ -1396,14 +1396,14 @@ function codexFilterModal() {
 }
 function renderCodice(sc) {
   const n = G.discoveredCount();
-  sc.append(h('div', { class: 'title' }, '📖 Códice das Feras', h('small', {}, `${n}/450 formas descobertas`)));
-  const goals = h('div', { class: 'goals' }, h('div', { class: 'codex-bar' }, h('i', { style: `width:${(n / 450) * 100}%` })));
+  sc.append(h('div', { class: 'title' }, '📖 Códice das Feras', h('small', {}, `${n}/${CODEX_TOTAL} formas descobertas`)));
+  const goals = h('div', { class: 'goals' }, h('div', { class: 'codex-bar' }, h('i', { style: `width:${(n / CODEX_TOTAL) * 100}%` })));
   for (const [meta, item, q] of G.codexGoals()) goals.append(h('span', { class: 'goal' + (n >= meta ? ' done' : '') }, `${meta}: ${item === 'brilho' ? '🔷' : ITEMS[item].emoji}×${q}`));
   sc.append(goals);
   // abas: Obtidos (os seus, do mais novo ao mais antigo) · Todos · Filtro (elementos e raridades) · Época
   const F = codexFilter; const nF = F.els.size + F.rars.size;
   const passF = (s) => (!F.els.size || F.els.has(s.el)) && (!F.rars.size || F.rars.has(s.rar));
-  const inTab = (s, k) => (k === 'epoca' ? isSeasonal(s.id) : k === 'obtidos' ? !!S().descobertos[s.id] : s.id < CODEX_TOTAL);
+  const inTab = (s, k) => (k === 'epoca' ? isSeasonal(s.id) : k === 'obtidos' ? !!S().descobertos[s.id] : !isSeasonal(s.id));
   const tabs = h('div', { class: 'tabs' });
   for (const [k, label] of [['obtidos', '⭐ Obtidos'], ['todos', 'Todos']]) {
     const tot = SPECIES.filter((s) => inTab(s, k) && passF(s)); const got = tot.filter((s) => S().descobertos[s.id]).length;
@@ -1426,7 +1426,7 @@ function renderCodice(sc) {
     const img = h('img', { alt: '' });
     queue.push(() => { img.src = thumb(s.id, { silhouette: !known, size: 160 }); });
     const card = h('button', { class: 'mon' + (known ? '' : ' unknown'), style: `--rc:${rarColor(s.rar)};--bg:${known ? ELEMENTS[s.el].cores[1] : '#f1ecf8'}`, onclick: () => codexModal(s) },
-      img, h('span', { class: 'corner2' }, '#' + String(s.id + 1).padStart(3, '0')),
+      img, h('span', { class: 'corner2' }, codexNo(s.id)),
       h('div', { class: 'nm' }, known ? s.nome : '???'), h('div', { class: 'sub stars' }, stars(s.rar)));
     if (!known) card.append(recipeHint(s, f));
     grid.append(card);
@@ -1474,7 +1474,7 @@ function codexModal(s) {
     box.style.setProperty('--ec', el.cores[0]); box.style.setProperty('--ec2', el.cores[2]); box.style.setProperty('--rc', rarColor(s.rar));
     box.append(
       h('div', { class: 'sheet-head' },
-        h('span', { class: 'num' }, '#' + String(s.id + 1).padStart(3, '0')),
+        h('span', { class: 'num' }, codexNo(s.id)),
         h('span', { class: 'el-big' }, el.icone),
         h('div', { class: 'sheet-art' + (known ? '' : ' unk') }, h('img', { src: thumb(s.id, { silhouette: !known, size: 256 }) })),
         h('h2', {}, known ? s.nome : '???'),

@@ -5,7 +5,9 @@ import * as W from '../js/world.js';
 import { forceTheme, themeOn } from '../js/season.js';
 let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('FALHOU:', m); } };
 forceTheme('nenhum');
-ok(D.BASE_FAMILIES === 150 && D.CODEX_TOTAL === 450, 'são 150 espécies e 450 formas no Códice');
+ok(D.BASE_FAMILIES === 150 && D.CODEX_TOTAL === D.FAMILIES.filter((f) => !f.tema).length * 3 && D.CODEX_TOTAL > 450, 'Códice: os 150 de sempre + os históricos e míticos');
+{ const first = D.FAMILIES.findIndex((f) => f.mitico); ok(first === 172 && D.FAMILIES.slice(first).every((f) => f.mitico), 'os bichos novos entram depois de todos os antigos'); }
+ok(D.codexNo(0) === '#001' && D.codexNo(449) === '#450' && D.codexNo(D.FAMILIES.find((f) => f.mitico).id * 3) === '#451', 'números do Códice: antigos iguais, novos depois');
 ok(D.FAMILIES.filter((f) => f.tema).length === 22 && D.FAMILIES.filter((f) => f.tema === 'natal').length === 7, '22 famílias de época, 7 de Natal');
 const keys = D.FAMILIES.filter((f) => f.receita).map((f) => D.recipeKey(f.receita));
 ok(new Set(keys).size === keys.length, 'receitas únicas');
@@ -157,4 +159,9 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
   G.S.brilho = 0; G.S.base.bancada = true; G.addItem('barra', 2); G.addItem('fruta', 3); p = G.evoPlan(a);
   ok(!p.cristalOk && p.craftOk && G.craft(p.craftId) && G.evoPlan(a).ok, 'faz o cristal na bancada e fica pronto');
   const sp0 = a.sp; ok(G.evolve(a) && a.sp === sp0 + 1, 'evolui'); }
+// bichos históricos e míticos: receita própria, um tipo só, e saem na forja
+{ const M = D.FAMILIES.filter((f) => f.mitico); ok(M.length >= 20 && M.every((f) => f.receita && D.RECIPE_INDEX[D.recipeKey(f.receita)] === f.id), 'cada histórico/mítico tem receita própria');
+  G.setState(G.newState()); G.S.nivel = 30; const fe = M.find((f) => f.arch === 'fenix'); for (const id of fe.receita) G.addItem(id, 1);
+  const r = G.mix(fe.receita); ok(r && r.exato && r.fam.id === fe.id && D.SPECIES[r.amigo.sp].nome === 'Fenixinha', 'a receita da Fênix forja a Fênix');
+  ok(G.discoveredCount() === 1 && G.seasonalCount() === 0, 'mítico conta no Códice, não na época'); }
 console.log(fail ? `${fail} FALHA(S)` : 'tudo certo');

@@ -82,8 +82,8 @@ function lockTex(open) {
   }));
 }
 // tamanho dos companheiros em proporção ao cenário (o personagem tem ~1,15 m)
-const BIG = new Set(['urso', 'mamute', 'rinoceronte', 'hipopotamo', 'dragao', 'golem', 'dino', 'cavalo', 'grifo', 'tubarao', 'polvo', 'serpente', 'crocodilo']);
-const SMALL = new Set(['coelho', 'sapo', 'besouro', 'mariposa', 'morcego', 'pinguim', 'aguaviva', 'porcoespinho', 'peixe', 'lontra']);
+const BIG = new Set(['urso', 'mamute', 'rinoceronte', 'hipopotamo', 'dragao', 'golem', 'dino', 'cavalo', 'grifo', 'tubarao', 'polvo', 'serpente', 'crocodilo', 'triceratops', 'estegossauro', 'megaterio', 'megalodon', 'plesiossauro', 'pegaso', 'unicornio', 'yeti', 'quetzalcoatl', 'fenix', 'passarotrovao']);
+const SMALL = new Set(['coelho', 'sapo', 'besouro', 'mariposa', 'morcego', 'pinguim', 'aguaviva', 'porcoespinho', 'peixe', 'lontra', 'dodo', 'trilobita', 'amonite', 'salamandra']);
 function petScale(c, arch, stage) {
   const target = [0.55, 0.82, 1.15][stage] * (BIG.has(arch) ? 1.3 : SMALL.has(arch) ? 0.8 : 1);
   return target / Math.max(0.3, c.userData.height || 1);

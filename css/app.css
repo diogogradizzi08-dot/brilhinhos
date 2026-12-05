@@ -393,7 +393,7 @@ body.guiding .back { top: calc(var(--hudh) + 84px); }
 .wm-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .wm-node { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; z-index: 3; transition: transform .15s; }
 .wm-node:active { transform: translate(-50%, -50%) scale(.92); }
-.wm-face { width: clamp(64px, 9vw, 104px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 35%, var(--c2), var(--c1)); border: 5px solid #fff; box-shadow: 0 5px 0 rgba(20, 30, 70, .25), 0 0 0 4px var(--c1); display: grid; place-items: center; overflow: hidden; }
+.wm-face { width: clamp(46px, min(9vw, 13vh), 104px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 50% 35%, var(--c2), var(--c1)); border: 5px solid #fff; box-shadow: 0 5px 0 rgba(20, 30, 70, .25), 0 0 0 4px var(--c1); display: grid; place-items: center; overflow: hidden; }
 .wm-face img { width: 112%; height: 112%; object-fit: contain; animation: floaty 3.5s ease-in-out infinite; }
 .wm-name { margin-top: 4px; background: #fff; border-radius: 999px; padding: 3px 12px; font-weight: 700; font-size: clamp(12px, 1.4vw, 16px); white-space: nowrap; box-shadow: 0 3px 0 rgba(20, 30, 70, .2); }
 .wm-tags { display: flex; gap: 4px; margin-top: 3px; }
@@ -889,3 +889,21 @@ body.farm-editing .farm-left { display: none !important; }
 .evo-dots i.ok { background: #5fd27a; border-color: #2f9a4a; }
 .evo-box { text-align: left; }
 .evo-box .row { justify-content: flex-start; }
+
+/* rodada 19 — celular: o jogo é desenhado como "tablet pequeno" (ver index.html); aqui só o que ainda apertava */
+@media (max-height: 560px) and (orientation: landscape) {
+  .forge-types { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; max-width: min(760px, 92vw); scrollbar-width: none; }
+  .forge-types::-webkit-scrollbar { display: none; }
+  .forge-types .tab { flex: 0 0 auto; font-size: 14px; padding: 5px 10px; }
+  .wm-name { font-size: 12px; padding: 2px 9px; }
+  .wm-tags span { font-size: 11px; }
+  .title { font-size: 24px; margin: 2px 4px 6px; } .title small { font-size: 14px; }
+  #guide { padding: 4px 14px 4px 4px; } #guide img { width: 44px; height: 44px; } #guide p { font-size: 16px; }
+}
+@media (max-width: 600px) {
+  #guide { border-radius: 22px; padding: 4px 12px 4px 4px; max-width: calc(100% - 16px); } #guide img { width: 42px; height: 42px; } #guide p { font-size: 15px; }
+  .title { font-size: 24px; flex-wrap: wrap; row-gap: 0; } .title small { font-size: 14px; }
+}
+@media (max-height: 560px) and (orientation: landscape) and (min-aspect-ratio: 7/5) {
+  .profile { position: absolute; right: 14px; top: calc(var(--hudh) + 8px); bottom: calc(var(--navh) + var(--safe-b) + 14px); width: min(560px, 52vw); max-height: none; margin: 0; }
+}

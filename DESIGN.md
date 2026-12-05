@@ -354,3 +354,8 @@ companheiros, apelidos e o guia Raiozinho nos primeiros passos.
 - Nos míticos a cor do animal manda: o elemento tinge pouco e nunca puxa para uma cor oposta (que passaria pelo rosa/roxo).
 - **Códice**: conta todos os bichos que não são de época (`CODEX_TOTAL` = 522). Os de sempre continuam #001–#450, os novos são #451–#522 e os de época ganharam a própria numeração (#E01…). Nova meta: 522 formas = 4 coroas. "Mestre do Códice" passou a pedir todas as formas.
 - Tipos de corpo depois: Terrestre 108 · Voador 42 · Anfíbio 24 · Aquático 22.
+
+## Rodada 19 — celular
+
+- **O jogo no celular é desenhado como um "tablet pequeno"** (script no `<head>` do index.html): se o lado menor da tela tem menos de 500 px, o `viewport` vira `width=480` em pé ou a largura que dá **500 px de altura** deitado, e o navegador encolhe tudo por igual. Tablet e computador não mudam (o script não toca no viewport). Refaz ao girar o aparelho.
+- Ajustes só para telas baixas/estreitas: regiões do mapa medidas também pela altura (`min(9vw, 13vh)`), tipos da Forja numa fileira que rola, título e balão do guia menores, e a **ficha do bicho ao lado** dele no celular deitado (a câmera desloca o bicho para a esquerda — `sideCard` no `showcaseScene`).

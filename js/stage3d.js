@@ -364,6 +364,8 @@ export function showcaseScene(spId, shiny, roupa0 = null) {
   set(spId, shiny, roupa0);
   return {
     scene, camera, set,
+    // celular deitado: a ficha fica à direita, então o bicho vai para a esquerda da tela
+    fit(w, h) { if (this.sideCard && h < 560 && w / h > 1.4) camera.setViewOffset(w, h, w * 0.24, 0, w, h); else camera.clearViewOffset(); },
     get creature() { return creature; },
     jump() { creature.userData.ctrl.jump(); }, happy() { creature.userData.ctrl.happy(); },
     hearts() { bursts.push(...burst(scene, V(0, creature.userData.height, 0.3), ['#7df9ff', '#ffffff', '#ffe08a'], 16, 2)); },

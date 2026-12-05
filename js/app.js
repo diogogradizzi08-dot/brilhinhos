@@ -1288,7 +1288,7 @@ function wardrobeModal(a, done) {
 }
 function renderPerfil(sc, uid) {
   const a = S().amigos.find((x) => x.uid === uid); if (!a) return go('amigos');
-  const show = showcaseScene(a.sp, a.shiny, a.roupa); setScene(show);
+  const show = showcaseScene(a.sp, a.shiny, a.roupa); show.sideCard = true; setScene(show);
   sc.append(h('button', { class: 'btn ghost small back', onclick: () => go('amigos') }, '⬅ Voltar'));
   const card = h('div', { class: 'card profile' }); sc.append(h('div', { class: 'grow passthru' }), card);
   let dragX = null; const cv = $('#stage');

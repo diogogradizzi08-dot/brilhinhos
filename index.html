@@ -3,6 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <script>
+  // celular: o jogo é desenhado como um "tablet pequeno" e o navegador encolhe tudo por igual para caber.
+  // Tablet e computador (lado menor da tela >= 500) não mudam nada.
+  (function () {
+    var m = document.querySelector('meta[name=viewport]'), base = m.content;
+    function fit() {
+      var s = Math.min(screen.width, screen.height), l = Math.max(screen.width, screen.height);
+      if (s >= 500) { if (m.content !== base) m.content = base; return; }
+      var land = matchMedia('(orientation: landscape)').matches;
+      var w = land ? Math.round(l * 500 / s) : 480; // deitado: 500 px de altura; em pé: 480 px de largura
+      var c = 'width=' + w + ', user-scalable=no, viewport-fit=cover';
+      if (m.content !== c) m.content = c;
+    }
+    fit(); window.__fitViewport = fit;
+    addEventListener('orientationchange', function () { setTimeout(fit, 60); });
+    var mq = matchMedia('(orientation: landscape)'); if (mq.addEventListener) mq.addEventListener('change', fit);
+  })();
+  </script>
   <meta name="theme-color" content="#24345e">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">

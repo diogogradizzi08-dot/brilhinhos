@@ -6,7 +6,7 @@ import { forceTheme, themeOn } from '../js/season.js';
 let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('FALHOU:', m); } };
 forceTheme('nenhum');
 ok(D.BASE_FAMILIES === 150 && D.CODEX_TOTAL === 450, 'são 150 espécies e 450 formas no Códice');
-ok(D.FAMILIES.filter((f) => f.tema).length === 18, '18 famílias de época (54 formas)');
+ok(D.FAMILIES.filter((f) => f.tema).length === 22 && D.FAMILIES.filter((f) => f.tema === 'natal').length === 7, '22 famílias de época, 7 de Natal');
 const keys = D.FAMILIES.filter((f) => f.receita).map((f) => D.recipeKey(f.receita));
 ok(new Set(keys).size === keys.length, 'receitas únicas');
 ok(D.FAMILIES.every((f) => !f.receita || f.receita.every((i) => D.ITEMS[i])), 'itens das receitas existem');
@@ -103,14 +103,19 @@ ok(!G.commandPet(so, 'semear') && plots().every((c) => c.st === 'vazio'), 'sem s
 // forja: mínimo de 3 itens, toda receita tem 3+, e o começo tem variedade de elementos
 G.setState(G.newState()); ok(G.mix(['trevo']) === null && G.mix(['trevo', 'concha']) === null, 'forja exige 3 itens');
 ok(D.FAMILIES.every((f) => !f.receita || f.receita.length >= 3), 'toda receita tem 3 itens');
-{ const els = {}; for (let i = 0; i < 60; i++) { G.setState(G.newState()); const r2 = G.mix(['trevo', 'concha', 'brasa']); els[D.SPECIES[r2.amigo.sp].el] = 1; } ok(Object.keys(els).length >= 3, 'mistura dá elementos variados: ' + Object.keys(els).join(',')); }
+// tipos da forja: cada tipo só com os itens dele + comuns
+G.setState(G.newState()); ok(G.mix(['trevo', 'concha', 'brasa']) === null, 'não mistura tipos diferentes');
+ok(G.mix(['orvalho', 'orvalho', 'orvalho']) === null, 'só itens comuns não forja');
+{ let certo = 0; for (let i = 0; i < 40; i++) { G.setState(G.newState()); const r2 = G.mix(['brasa', 'brasa', 'orvalho']); if (D.SPECIES[r2.amigo.sp].el === 'fogo') certo++; } ok(certo === 40, 'itens de fogo + comum sempre dão bicho de fogo: ' + certo); }
+ok(D.FAMILIES.every((f) => !f.receita || new Set(f.receita.map((i) => D.ITEMS[i].el).filter(Boolean)).size <= 1), 'toda receita usa um tipo só');
+ok(G.forgeItemFits('madeira', 'gelo') && G.forgeItemFits('floco', 'gelo') && !G.forgeItemFits('brasa', 'gelo'), 'na forja de gelo: comuns e gelo, nada de fogo');
 { const st = G.newState(); ok(new Set(Object.keys(st.itens).map((k) => D.ITEMS[k].el).filter(Boolean)).size >= 5, 'mochila inicial com vários elementos'); }
-{ let up = 0; for (let i = 0; i < 400; i++) { G.setState(G.newState()); G.addItem('onda', 1); const r3 = G.mix(['onda', 'concha', 'brasa']); if (D.RARITY_ORDER.indexOf(D.SPECIES[r3.amigo.sp].rar) >= 1) up++; } ok(up > 110, 'item incomum puxa raridade: ' + up + '/400'); }
-{ let tema = 0; for (let i = 0; i < 200; i++) { G.setState(G.newState()); const r4 = G.mix(['trevo', 'concha', 'brasa']); if (D.isSeasonal(r4.amigo.sp)) tema++; } ok(tema === 0, 'fora de época não sai bicho de época'); }
+{ let up = 0; for (let i = 0; i < 400; i++) { G.setState(G.newState()); G.addItem('onda', 1); const r3 = G.mix(['onda', 'concha', 'concha']); if (D.RARITY_ORDER.indexOf(D.SPECIES[r3.amigo.sp].rar) >= 1) up++; } ok(up > 110, 'item incomum puxa raridade: ' + up + '/400'); }
+{ let tema = 0; for (let i = 0; i < 200; i++) { G.setState(G.newState()); const r4 = G.mix(['trevo', 'trevo', 'orvalho']); if (D.isSeasonal(r4.amigo.sp)) tema++; } ok(tema === 0, 'fora de época não sai bicho de época'); }
 // época: com o item da época sai bicho especial, e ele fica para sempre
 forceTheme('natal'); ok(themeOn() === 'natal', 'época forçada');
 G.setState(G.newState()); G.addItem('enfeite', 3);
-const n1 = G.mix(['enfeite', 'trevo', 'concha']); ok(n1 && D.FAMILIES[D.SPECIES[n1.amigo.sp].fam].tema === 'natal', 'item de Natal chama bicho de Natal');
+const n1 = G.mix(['enfeite', 'trevo', 'trevo']); ok(n1 && D.FAMILIES[D.SPECIES[n1.amigo.sp].fam].tema === 'natal', 'item de Natal chama bicho de Natal');
 ok(G.discoveredCount() === 0 && G.seasonalCount() === 1, 'bicho de época conta à parte do Códice');
 forceTheme('nenhum'); ok(G.S.amigos.length === 1 && D.isSeasonal(G.S.amigos[0].sp), 'depois da época o bicho continua na equipe');
 ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'fora da época o enfeite vale como item comum');
@@ -136,4 +141,20 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
   ok(k.cabelo.estilo === 'curto' && k.baixo.tipo === 'short' && !k.acess.laco, 'menino não fica com itens de menina');
   ok(!K.allowed('menino', 'colar', 'coracao') && K.allowed('menina', 'colar', 'coracao') && !K.allowed('menina', 'cabelo', 'moicano'), 'cada um vê só o que é seu');
   let bad = 0; for (let i = 0; i < 200; i++) { const r2 = K.randomKid(Object.assign(K.defaultKid(), { genero: 'menino' })); if (r2.acess.laco || r2.baixo.tipo === 'saia' || r2.topo.tipo === 'vestido') bad++; } ok(!bad, 'surpresa de menino sem itens de menina: ' + bad); }
+// misturas diferentes dão bichos diferentes; a mesma mistura tende a repetir
+{ const fams = (mixItems) => { const c = {}; for (let i = 0; i < 300; i++) { G.setState(G.newState()); for (const id of mixItems) G.addItem(id, 1); const r = G.mix(mixItems); c[D.FAMILIES[D.SPECIES[r.amigo.sp].fam].arch] = (c[D.FAMILIES[D.SPECIES[r.amigo.sp].fam].arch] || 0) + 1; } return c; };
+  const a = fams(['trevo', 'madeira', 'fruta']), b = fams(['trevo', 'orvalho', 'ferro']);
+  const top = (c) => Object.entries(c).sort((x, y) => y[1] - x[1])[0];
+  ok(top(a)[1] > 30 && top(a)[0] !== top(b)[0], 'mistura muda o bicho: ' + JSON.stringify(top(a)) + ' x ' + JSON.stringify(top(b)));
+  ok(Object.keys(a).length >= 3, 'mas ainda há surpresa: ' + Object.keys(a).join(',')); }
+{ forceTheme('natal'); const seen = new Set(); for (let i = 0; i < 200; i++) { G.setState(G.newState()); const its = [['enfeite', 'trevo', 'trevo'], ['enfeite', 'floco', 'floco'], ['enfeite', 'pena', 'pena'], ['enfeite', 'madeira', 'fruta']][i % 4]; for (const id of its) G.addItem(id, 1); const r = G.mix(its); seen.add(D.FAMILIES[D.SPECIES[r.amigo.sp].fam].arch); } forceTheme('nenhum'); ok(seen.size >= 4, 'no Natal saem vários animais: ' + [...seen].join(',')); }
+// evolução: o plano mostra o que falta e dá para entregar e evoluir pela ficha
+{ G.setState(G.newState()); const a = G.mix(['concha', 'concha', 'concha']).amigo; let p = G.evoPlan(a);
+  ok(p && !p.lvlOk && !p.ok && p.rows.length === 3, 'plano de evolução: falta nível');
+  a.nivel = 5; ok(G.deliverEvo(a) === null, 'sem os itens não entrega');
+  for (const [id, n] of Object.entries(G.evoNeeds(a))) G.addItem(id, n);
+  ok(G.deliverEvo(a) && a.evoOk[0], 'entrega a missão de evolução pela ficha');
+  G.S.brilho = 0; G.S.base.bancada = true; G.addItem('barra', 2); G.addItem('fruta', 3); p = G.evoPlan(a);
+  ok(!p.cristalOk && p.craftOk && G.craft(p.craftId) && G.evoPlan(a).ok, 'faz o cristal na bancada e fica pronto');
+  const sp0 = a.sp; ok(G.evolve(a) && a.sp === sp0 + 1, 'evolui'); }
 console.log(fail ? `${fail} FALHA(S)` : 'tudo certo');

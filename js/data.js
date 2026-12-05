@@ -72,6 +72,13 @@ Object.assign(ITEMS, {
   alface:  { nome: 'Alface', emoji: '🥬', el: null, rar: 'comum', recurso: true, energia: 8, cocho: 4 },
   tomate:  { nome: 'Tomate', emoji: '🍅', el: null, rar: 'comum', recurso: true, energia: 12, cocho: 5 },
   girassol: { nome: 'Girassol', emoji: '🌻', el: null, rar: 'incomum', recurso: true },
+  peixe:    { nome: 'Peixinho', emoji: '🐟', el: null, rar: 'comum', recurso: true, energia: 15, cocho: 5 },
+  camarao:  { nome: 'Camarão', emoji: '🦐', el: null, rar: 'comum', recurso: true, energia: 12, cocho: 4 },
+  baiacu:   { nome: 'Baiacu', emoji: '🐡', el: null, rar: 'incomum', recurso: true },
+  palhaco:  { nome: 'Peixe-palhaço', emoji: '🐠', el: null, rar: 'incomum', recurso: true },
+  lula:     { nome: 'Lulinha', emoji: '🦑', el: null, rar: 'raro', recurso: true },
+  coral:    { nome: 'Coral', emoji: '🪸', el: null, rar: 'incomum', recurso: true },
+  bota:     { nome: 'Bota velha', emoji: '👢', el: null, rar: 'comum', recurso: true },
 });
 // o que dá para plantar no canteiro (cada um cresce no seu tempo e dá o seu item)
 export const CROPS = {
@@ -184,13 +191,14 @@ export const EVOLVE_AT = [5, 12];
 export const EVOLVE_COST = [1, 2];
 
 const MOLDS = { comum: ['ccc', 'cco', 'ccn', 'ccm', 'ccf', 'cno'], incomum: ['ucc', 'uco', 'uuc', 'ucm', 'uci'], raro: ['ruc', 'rcc', 'ruu', 'rcb'], epico: ['rr*', 'ru*'], lendario: ['rL'] };
+// cada receita usa só itens do tipo do bicho + itens comuns (orvalho, madeira, fruta, ferro, barra, runa, coroa)
 function recipeFor(el, mold) {
-  const I = EL_ITEMS[el] || {}, N = EL_ITEMS[next(el)] || {};
+  const I = EL_ITEMS[el] || {};
   return ({
-    ccc: [I.comum, I.comum, I.comum], cco: [I.comum, I.comum, 'orvalho'], ccn: [I.comum, I.comum, N.comum], ccm: [I.comum, I.comum, 'madeira'], ccf: [I.comum, I.comum, 'fruta'], cno: [I.comum, N.comum, 'orvalho'],
+    ccc: [I.comum, I.comum, I.comum], cco: [I.comum, I.comum, 'orvalho'], ccn: [I.comum, I.comum, 'ferro'], ccm: [I.comum, I.comum, 'madeira'], ccf: [I.comum, I.comum, 'fruta'], cno: [I.comum, 'orvalho', 'orvalho'],
     ucc: [I.incomum, I.comum, I.comum], uco: [I.incomum, I.comum, 'orvalho'], uuc: [I.incomum, I.incomum, I.comum], ucm: [I.incomum, I.comum, 'madeira'], uci: [I.incomum, I.comum, 'ferro'],
     ruc: [I.raro, I.incomum, I.comum], rcc: [I.raro, I.comum, I.comum], ruu: [I.raro, I.incomum, I.incomum], rcb: [I.raro, I.comum, 'barra'],
-    'rr*': [I.raro, N.raro, 'runa'], 'ru*': [I.raro, N.incomum, 'runa'], rL: [I.raro, 'coroa', 'runa'],
+    'rr*': [I.raro, I.raro, 'runa'], 'ru*': [I.raro, I.incomum, 'runa'], rL: [I.raro, 'coroa', 'runa'],
   })[mold] || null;
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -238,6 +246,39 @@ for (const [tema, list] of Object.entries(SEASONAL)) {
     FAMILIES.push({ id: FAMILIES.length, el, rar, arch, pre: nomes[0], receita, fusao: false, tema, fantasia, cores, archs: [arch, arch, arch], nomes });
   }
 }
+// mais bichos de Natal (entram no fim da lista, para não mexer nos bichos que já existem)
+const SEASONAL_MORE = [
+  ['natal', 'comum', 'gelo', 'coelho', ['Coelhoneve', 'Coelhinoel', 'Coelhonevasco'], ['gorro_natal'], ['#f6f8fc', '#ffd6e2', '#ff4a4a'], ['enfeite', 'cenoura', 'floco']],
+  ['natal', 'comum', 'gelo', 'raposa', ['Raposinoel', 'Raposaneve', 'Raposaestrela'], ['gorro_natal', 'cachecol'], ['#f8f8ff', '#e2eaf6', '#ff4a4a'], ['enfeite', 'floco', 'orvalho']],
+  ['natal', 'incomum', 'vento', 'coruja', ['Corujinoel', 'Corujaneve', 'Corujaestrelada'], ['cachecol'], ['#f4f6fa', '#dbe6f2', '#3a7aff'], ['enfeite', 'pena', 'orvalho']],
+  ['natal', 'raro', 'gelo', 'lobo', ['Huskinoel', 'Huskineve', 'Huskinatal'], ['gorro_natal', 'cachecol'], ['#6a7080', '#ffffff', '#ff4a4a'], ['enfeite', 'enfeite', 'barra']],
+];
+for (const [tema, rar, el, arch, nomes, fantasia, cores, receita] of SEASONAL_MORE) FAMILIES.push({ id: FAMILIES.length, el, rar, arch, pre: nomes[0], receita, fusao: false, tema, fantasia, cores, archs: [arch, arch, arch], nomes });
+// cada item puxa para alguns animais (a mistura escolhe o bicho, não só o elemento)
+export const ITEM_ARCH = {
+  madeira: ['urso', 'macaco', 'cervo', 'porcoespinho', 'javali', 'coruja'], fruta: ['macaco', 'coelho', 'ave', 'morcego', 'urso'], ferro: ['golem', 'besouro', 'rinoceronte', 'tartaruga', 'escorpiao'],
+  barra: ['golem', 'dino', 'rinoceronte', 'dragao'], orvalho: ['aguaviva', 'mariposa', 'coruja', 'peixe', 'sapo'], seixo: ['tartaruga', 'golem', 'lagarto', 'crocodilo', 'hipopotamo'],
+  gema: ['dragao', 'grifo', 'serpente', 'felino'], runa: ['dragao', 'grifo', 'cavalo', 'mamute'], cenoura: ['coelho', 'cavalo', 'javali'], alface: ['tartaruga', 'coelho', 'lagarto'],
+  morango: ['ave', 'macaco', 'raposa'], tomate: ['javali', 'sapo', 'lontra'], girassol: ['ave', 'mariposa', 'cervo'], espetinho: ['lobo', 'raposa', 'felino'], mingau: ['urso', 'pinguim', 'lontra'], torta: ['urso', 'felino', 'lobo'],
+};
+// o guarda-roupa dos bichos (as fantasias de época não entram aqui: essas ficam sempre)
+export const WARDROBE = {
+  cabeca: { nome: 'Cabeça', icone: '🎩', itens: [['coroa', 'Coroa', '👑', 4], ['laco', 'Laço', '🎀', 1], ['bone', 'Boné', '🧢', 1], ['palha', 'Chapéu de palha', '👒', 2], ['tiara', 'Tiara de flores', '🌸', 2], ['cartola', 'Cartola', '🎩', 3], ['festa', 'Chapéu de festa', '🥳', 1]] },
+  rosto: { nome: 'Rosto', icone: '👓', itens: [['oculos', 'Óculos', '👓', 1], ['sol', 'Óculos de sol', '🕶️', 2], ['coracao', 'Óculos de coração', '💗', 3]] },
+  pescoco: { nome: 'Pescoço', icone: '🎀', itens: [['gravata', 'Gravatinha', '🎀', 1], ['cachecol', 'Cachecol', '🧣', 1], ['coleira', 'Coleira com sino', '🔔', 2], ['bandana', 'Bandana', '🟥', 2]] },
+};
+export const WARDROBE_COLORS = ['#e2403a', '#ff8a2a', '#ffd34d', '#5fd27a', '#4fc3f7', '#3f63e0', '#8a5cd6', '#ff7ab8', '#ffffff', '#2b2f3a'];
+// como cada recurso aparece no menu: [ícone, nome, o que dá, ícone da ação, ação]
+export const RES_INFO = {
+  arvore: ['🌳', 'Árvore', 'Dá 🪵 Madeira', '🪓', 'Cortar'], rocha: ['⛰️', 'Rocha', 'Dá 🔩 Ferro, às vezes 🪨 e 💎', '⛏️', 'Minerar'], arbusto: ['🫐', 'Arbusto de frutinhas', 'Dá 🍎 Fruta e itens da região', '🧺', 'Catar'],
+  coqueiro: ['🌴', 'Coqueiro', 'Dá 🪵 Madeira e 🍎 Fruta', '🪓', 'Cortar'], areia: ['🏖️', 'Monte de areia', 'Dá 🪨 Pedrinhas, conchas e às vezes 🪸', '⛏️', 'Cavar'],
+  bau: ['💰', 'Baú do tesouro', 'Moedas e às vezes 💎 Gema e 🧱 Barra!', '🗝️', 'Abrir'], barco: ['⛵', 'Barco ancorado', 'Dá 🪵 Madeira, 🐟 peixe e coisas do mar', '🔎', 'Vasculhar'],
+  cacto: ['🌵', 'Cacto', 'Dá 🪵 Madeira e 🍎 Fruta do cacto', '🪓', 'Cortar'], fossil: ['🦴', 'Rocha com fóssil', 'Dá 🔩 Ferro, 🪨 e às vezes 💎', '⛏️', 'Escavar'],
+  bloco_gelo: ['🧊', 'Bloco de gelo', 'Dá 🔩 Ferro e itens do gelo', '⛏️', 'Quebrar'], cristal: ['💎', 'Cristal', 'Dá 💎 Gema e itens raros', '⛏️', 'Minerar'],
+  meteoro: ['☄️', 'Meteorito', 'Dá 🔩 Ferro, 💎 e itens do cosmo', '⛏️', 'Minerar'], cogumelo: ['🍄', 'Cogumelo cósmico', 'Dá 🍎 Fruta e itens do cosmo', '🧺', 'Colher'],
+  pimenteira: ['🌶️', 'Pimenteira', 'Dá 🍎 Fruta e itens do fogo', '🧺', 'Colher'], dente_leao: ['🌼', 'Dente-de-leão', 'Dá 🍎 Fruta e itens do vento', '🧺', 'Colher'],
+};
+export const RES_EL_NAME = { fogo: { arvore: 'Árvore de brasa', rocha: 'Rocha de lava' }, vento: { arvore: 'Árvore de nuvem', rocha: 'Pedra dos ventos' }, gelo: { arvore: 'Pinheiro nevado', arbusto: 'Frutinhas do gelo' }, eletrico: { arvore: 'Árvore de raios', arbusto: 'Flor de faísca' }, cosmo: { arvore: 'Árvore estelar' }, pedra: { arbusto: 'Arbusto do deserto' } };
 export const isSeasonal = (spId) => !!FAMILIES[Math.floor(spId / 3)]?.tema;
 for (const f of FAMILIES) {
   const to = EVO_ARCH[f.arch];

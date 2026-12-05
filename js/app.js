@@ -1,12 +1,12 @@
 // Brilhinhos — as telas: Mapa, Forja do Trovão, Fazendinha, Equipe, Códice e Pedidos.
 import * as G from './game.js';
-import { ITEMS, CROPS, RARITIES, RARITY_ORDER, ELEMENTS, ELEMENT_ORDER, FAMILIES, SPECIES, REGIONS, ACHIEVEMENTS, EVOLVE_AT, EVOLVE_COST, GROW_ITEM, EL_ITEMS, GUIDE_SPECIES, SKILLS, skillsOf, yieldOf, BUILDINGS, CRAFTS, SKILL_COUNT, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, isSeasonal, COOKS } from './data.js';
+import { ITEMS, CROPS, RES_INFO, RES_EL_NAME, WARDROBE, WARDROBE_COLORS, RARITIES, RARITY_ORDER, ELEMENTS, ELEMENT_ORDER, FAMILIES, SPECIES, REGIONS, ACHIEVEMENTS, EVOLVE_AT, EVOLVE_COST, GROW_ITEM, EL_ITEMS, GUIDE_SPECIES, SKILLS, skillsOf, yieldOf, BUILDINGS, CRAFTS, SKILL_COUNT, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, isSeasonal, COOKS } from './data.js';
 import { initStage, setScene, nestScene, showcaseScene, thumb, rayAt, toScreen, kidShowcaseScene, kidThumb } from './stage3d.js';
 import { farmScene } from './farm3d.js';
-import { ALL_ZONES, zoneResources, pondsOf } from './world.js';
+import { ALL_ZONES, zoneResources, pondsOf, resVariant } from './world.js';
 import { THEMES } from './season.js';
 import { SKIN, HAIR_COLORS, COLORS, EYE_COLORS, HAIR, EYES, MOUTH, BROWS, TOPS, BOTTOMS, SHOES, PATTERNS, ACCESSORIES, HEADWEAR, ACC_STYLES, ACC_PATTERN, PRINTS, GENDERS, allowed, fitGender, randomKid, LOCKS, FUN_HAIR_FROM, lockLevel, lookUnlocksAt } from './kidlook.js';
-import { play, setMusic, setSfx, unlockAudio } from './audio.js';
+import { play, setMusic, setSfx, unlockAudio, TRACKS, setTrack } from './audio.js';
 
 // ---------- utilidades de tela ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -36,9 +36,10 @@ function monCard(a, onClick, extra = {}) {
   const s = SPECIES[a.sp];
   const loc = a.local ? '🏡' : '';
   return h('button', { class: 'mon', style: `--rc:${rarColor(s.rar)};--bg:${ELEMENTS[s.el].cores[1]}`, onclick: onClick },
-    h('img', { src: thumb(a.sp, { shiny: a.shiny, size: 160 }), alt: '' }),
+    h('img', { src: thumb(a.sp, { roupa: a.roupa, shiny: a.shiny, size: 160 }), alt: '' }),
     h('div', { class: 'nm' }, G.nomeDe(a)),
-    h('div', { class: 'sub' }, `Nv ${a.nivel} · ${s.estagio}`, a.shiny ? ' ✨' : ''),
+    h('div', { class: 'sub' }, h('b', { class: 'lvl-pill' }, `Nv ${a.nivel}`), ` ${s.estagio}`, a.shiny ? ' ✨' : ''),
+    extra.evo ? h('div', { class: 'evo-line' + (extra.ready ? ' ready' : '') }, extra.evo) : null,
     skillChips(a.sp, true),
     loc || G.busy(a) ? h('span', { class: 'corner' }, G.busy(a) ? '⏳' : loc) : null,
     extra.tag ? h('span', { class: 'corner2' }, extra.tag) : null);
@@ -72,6 +73,29 @@ function fly(emoji, x, y, target = '#hud-bag') {
 }
 
 // ---------- barra de cima ----------
+// quem o jogador é na tela: o personagem ou o bicho líder
+const meThumb = (size) => { const p = G.avatarPet(); return p ? thumb(p.sp, { shiny: p.shiny, size }) : kidThumb(S().boneco, size); };
+const meName = () => G.avatarPet()?.nome || S().boneco.nome || 'Você';
+function playerModal() {
+  play('tap');
+  modal((box, close) => {
+    const pet = G.playsAsPet(), direct = G.playsDirect();
+    box.append(h('h2', {}, '🧒 Jogar com'), h('p', { class: 'muted' }, 'Sem ninguém: você toca direto nas árvores, pedras e bichos. Ou escolha alguém para andar pela fazendinha.'),
+      h('div', { class: 'track-list' },
+        h('button', { class: 'track' + (direct ? ' on' : ''), onclick: () => { G.setPlayer('nenhum'); play('tap'); close(); updateHud(); if (screen === 'fazenda') go('fazenda'); } }, h('span', { class: 'e' }, '👆'), h('b', {}, 'Sem ninguém'), h('small', {}, 'toque direto na tela')),
+        h('button', { class: 'track' + (pet || direct ? '' : ' on'), onclick: () => { play('tap'); close(); if (!S().boneco.criado) return go('boneco', { back: screen }); G.setPlayer('boneco'); updateHud(); if (screen === 'fazenda') go('fazenda'); } }, h('img', { src: kidThumb(S().boneco, 96), class: 'pimg' }), h('b', {}, 'Meu personagem'), h('small', {}, S().boneco.nome || 'Você')),
+        h('button', { class: 'track' + (pet ? ' on' : ''), onclick: () => { if (!S().amigos.length) { G.setPlayer('bicho'); close(); updateHud(); if (screen === 'fazenda') go('fazenda'); return; } close(); pickLeaderModal(); } }, h('span', { class: 'e' }, '🐾'), h('b', {}, 'Um bicho'), h('small', {}, pet ? G.avatarPet().nome : 'escolher qual'))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Fechar')));
+  });
+}
+function pickLeaderModal() {
+  modal((box, close) => {
+    box.append(h('h2', {}, '🐾 Qual bicho vai com você?'), h('p', { class: 'muted' }, 'Ele anda, corta, minera, planta e colhe no seu lugar.'));
+    const grid = h('div', { class: 'pickgrid' });
+    for (const a of S().amigos) grid.append(monCard(a, () => { G.setPlayer('bicho', a.uid); play('collect'); close(); updateHud(); if (screen === 'fazenda') go('fazenda'); }, { tag: a.uid === S().lider ? '✓' : '' }));
+    box.append(grid, h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Fechar')));
+  });
+}
 function updateHud() {
   const s = S();
   $('#hud-lvl').textContent = s.nivel;
@@ -80,13 +104,13 @@ function updateHud() {
   const en = Math.round(G.energy()); $('#hud-energy').textContent = en; $('#hud-energy').parentElement.classList.toggle('low', en <= 15);
   $('#hud-grow').textContent = s.brilho;
   $('#hud-gift').hidden = !s.diario.pendente;
-  const me = $('#hud-me img'); const src = kidThumb(s.boneco, 96); if (me.getAttribute('src') !== src) me.src = src;
+  const me = $('#hud-me img'); const src = meThumb(96); if (me.getAttribute('src') !== src) me.src = src;
   $('#nav [data-go=pedidos] .dot').hidden = !s.pedidos.some((o) => G.orderReady(o));
 }
 function flushNotices() {
   for (const n of G.takeNotices()) {
     if (n.tipo === 'nivel') modal((box, close) => { play('fanfare'); const nov = unlocksAt(n.nivel); box.append(h('div', { class: 'big' }, '🎉'), h('h2', {}, `Nível ${n.nivel}!`), h('p', {}, 'Você está ficando um grande mestre da forja!'), h('p', { class: 'muted' }, n.premio), ...(nov.length ? [h('div', { class: 'unlocks' }, h('b', {}, '🔓 Novidades liberadas:'), ...nov.map((t) => h('span', {}, t)))] : []), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: close }, 'Oba!'))); });
-    if (n.tipo === 'fazenda') { const rg = REGIONS.find((x) => x.id === n.rid); modal((box, close) => { play('fanfare'); box.append(h('div', { class: 'big' }, '🏡⭐'), h('h2', {}, `${rg.nome}: nível ${n.nivel}!`), h('p', {}, `Agora dá para abrir até ${n.lotes} lotes. Procure os cadeados dourados 🔒✨`), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { close(); if (screen === 'fazenda') go('fazenda'); } }, 'Oba!'))); }); }
+    if (n.tipo === 'fazenda') { const rg = REGIONS.find((x) => x.id === n.rid); modal((box, close) => { play('fanfare'); box.append(h('div', { class: 'big' }, '🏡⭐'), h('h2', {}, `${rg.nome}: nível ${n.nivel}!`), h('p', {}, `Agora dá para abrir até ${lotes(n.lotes)}. Procure os cadeados dourados 🔒✨`), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { close(); if (screen === 'fazenda') go('fazenda'); } }, 'Oba!'))); }); }
     if (n.tipo === 'conquista') modal((box, close) => { play('fanfare'); box.append(h('div', { class: 'big' }, n.a.icone), h('h2', {}, 'Medalha nova!'), h('p', {}, h('b', {}, n.a.nome)), h('p', { class: 'muted' }, n.a.desc + ' · +10 🪙'), h('div', { class: 'actions' }, h('button', { class: 'btn gold', onclick: close }, 'Uhuu!'))); });
     if (n.tipo === 'codice') modal((box, close) => { play('hatch', 3); box.append(h('div', { class: 'big' }, '📖'), h('h2', {}, `${n.meta} espécies no Códice!`), h('p', {}, 'Presente da coleção: ', h('b', {}, n.premio)), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: close }, 'Que legal!'))); });
   }
@@ -158,7 +182,7 @@ function renderMapa(sc) {
   });
   // você está aqui
   const here = MAP_POS[S().regioes[farmRid]?.aberta ? farmRid : 'floresta'];
-  map.append(h('span', { class: 'wm-me', style: `left:${here[0]}%;top:${here[1]}%` }, h('img', { src: kidThumb(S().boneco, 96) }), h('i', {}, S().boneco.nome || 'Você')));
+  map.append(h('span', { class: 'wm-me', style: `left:${here[0]}%;top:${here[1]}%` }, h('img', { src: meThumb(96) }), h('i', {}, meName())));
   map.append(h('span', { class: 'wm-compass' }, '🧭'));
   wrap.append(map); sc.append(wrap);
   const fit = () => { const W = wrap.clientWidth, H = wrap.clientHeight; const k = Math.min(W / 1000, H / 640); map.style.width = 1000 * k + 'px'; map.style.height = 640 * k + 'px'; };
@@ -193,6 +217,7 @@ function renderBoneco(sc, arg = {}) {
       const inp = h('input', { class: 'kid-name', maxlength: 14, placeholder: 'Seu nome aqui', value: look.nome || '' });
       inp.addEventListener('input', () => { look.nome = inp.value.trim(); }); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
       if (first || !S().boneco.generoOk) body.append(sec('Você é menino ou menina?', h('div', { class: 'opts gender' }, ...GENDERS.map(([g, label, ico]) => h('button', { class: 'opt big' + (look.genero === g ? ' on' : ''), onclick: () => { look.genero = g; fitGender(look); play('tap'); changed(); draw(); } }, h('span', {}, ico), label)))));
+      if (first) body.append(sec('Prefere não ter personagem?', h('button', { class: 'btn ghost', onclick: () => { look.criado = true; look.generoOk = true; look.genero ||= 'menino'; if (!look.nome) look.nome = 'Aventureiro'; S().boneco = look; G.setPlayer('nenhum'); play('tap'); updateHud(); go(S().amigos.length ? 'mapa' : 'ninho'); } }, '👆 Jogar sem personagem')));
       body.append(sec('Como você quer ser chamado?', inp), sec('Sem ideia?', h('button', { class: 'btn ghost', onclick: () => { Object.assign(look, randomKid(look, S().nivel), { nome: look.nome, criado: look.criado }); play('hatch', 2); changed(); draw(); } }, '🎲 Visual surpresa!')));
       setTimeout(() => first && inp.focus(), 50);
     } else if (kidTab === 'cabelo') {
@@ -233,6 +258,7 @@ function renderBoneco(sc, arg = {}) {
       first ? null : h('button', { class: 'btn ghost small', onclick: () => { play('tap'); go(arg.back || 'mapa'); } }, 'Cancelar'),
       h('button', { class: 'btn green', onclick: () => {
         if (!look.genero) { play('sad'); kidTab = 'nome'; draw(); return toast('Escolha: menino ou menina 👦👧', innerWidth / 2 - 90, innerHeight / 2); }
+        if (first) G.setPlayer('boneco');
         look.generoOk = true; look.criado = true; if (!look.nome) look.nome = look.genero === 'menina' ? 'Aventureira' : 'Aventureiro';
         S().boneco = look; G.save(); play('fanfare'); show.cheer(); updateHud();
         setTimeout(() => go(first ? (S().amigos.length ? 'mapa' : 'ninho') : (arg.back || 'mapa')), 700);
@@ -270,6 +296,10 @@ function bridgeModal(r) {
 function renderNinho(sc, arg) {
   const nest = nestScene(); setScene(nest);
   let chosen = [], phase = 'pick', stirP = 0, eggTaps = 0, result = null;
+  // o tipo de bicho que vai sair: a bandeja só mostra os itens desse tipo + os comuns
+  const typeCount = (e) => Object.values(EL_ITEMS[e] || {}).reduce((t, id) => t + G.count(id), 0);
+  let tipo = S().tutorial < 2 ? 'planta' : S().forjaTipo || [...ELEMENT_ORDER].sort((a, b) => typeCount(b) - typeCount(a))[0];
+  const setTipo = (e) => { tipo = e; S().forjaTipo = e; G.save(); chosen = chosen.filter((id) => G.forgeItemFits(id, e)); play('tap'); draw(); };
   const top = h('div', { class: 'nest-top' });
   const bottom = h('div', { class: 'nest-bottom' });
   sc.append(top, h('div', { class: 'grow passthru' }), bottom);
@@ -278,7 +308,7 @@ function renderNinho(sc, arg) {
   function draw() {
     top.innerHTML = ''; bottom.innerHTML = ''; updateGuide();
     if (phase === 'pick') {
-      top.append(h('div', { class: 'nest-hint' }, chosen.length < FORGE_MIN ? `Coloque ${FORGE_MIN - chosen.length} ${FORGE_MIN - chosen.length === 1 ? 'item' : 'itens'} na bigorna (mínimo ${FORGE_MIN})` : 'Pronto! Toque em Forjar' + (chosen.length < G.nestSlots() ? ` (cabe mais ${G.nestSlots() - chosen.length})` : '')));
+      top.append(h('div', { class: 'nest-hint' }, chosen.length < FORGE_MIN ? `Coloque ${FORGE_MIN - chosen.length} ${FORGE_MIN - chosen.length === 1 ? 'item' : 'itens'} na bigorna (mínimo ${FORGE_MIN})` : !G.forgeCheck(chosen).ok ? `Falta 1 item de ${ELEMENTS[tipo].icone} ${ELEMENTS[tipo].nome}` : 'Pronto! Toque em Forjar' + (chosen.length < G.nestSlots() ? ` (cabe mais ${G.nestSlots() - chosen.length})` : '')));
       const slots = h('div', { class: 'slots' });
       for (let i = 0; i < G.nestSlots(); i++) {
         const id = chosen[i];
@@ -287,22 +317,34 @@ function renderNinho(sc, arg) {
       top.append(slots);
       if (chosen.length >= FORGE_MIN) top.append(previewEl());
       const c = counts();
-      const ids = Object.keys(ITEMS).filter((id) => G.count(id) > 0)
-        .sort((a, b) => (ELEMENT_ORDER.indexOf(ITEMS[a].el) - ELEMENT_ORDER.indexOf(ITEMS[b].el)) || (RARITY_ORDER.indexOf(ITEMS[a].rar) - RARITY_ORDER.indexOf(ITEMS[b].rar)));
+      const byRar = (a, b) => RARITY_ORDER.indexOf(ITEMS[a].rar) - RARITY_ORDER.indexOf(ITEMS[b].rar);
+      const own = Object.values(EL_ITEMS[tipo] || {}).sort(byRar);
+      const extra = Object.keys(ITEMS).filter((id) => G.count(id) > 0 && !ITEMS[id].el && G.forgeItemFits(id, tipo)).sort((a, b) => (ITEMS[a].tema ? 0 : 1) - (ITEMS[b].tema ? 0 : 1) || byRar(a, b));
+      const types = h('div', { class: 'tabs forge-types' }, ...ELEMENT_ORDER.map((e) => h('button', { class: 'tab' + (tipo === e ? ' on' : ''), title: ELEMENTS[e].dom, onclick: () => setTipo(e) }, ELEMENTS[e].icone, ' ', ELEMENTS[e].nome, h('small', { class: 'tcount' }, String(typeCount(e))))));
+      const reg = REGIONS.find((r) => r.el === tipo);
       const tray = h('div', { class: 'tray' });
-      if (!ids.length) tray.append(h('div', { class: 'muted', style: 'padding:14px;font-size:19px' }, 'Sua mochila está vazia. Colha itens na Fazendinha! 🏡'));
+      tray.append(h('span', { class: 'tray-sep' }, `${ELEMENTS[tipo].icone} ${ELEMENTS[tipo].nome}`));
+      for (const id of own) {
+        if (G.count(id) > 0) continue;
+        tray.append(token(id, 0, () => { play('sad'); toast(`${ITEMS[id].emoji} ${ITEMS[id].nome}: encontre na ${reg ? reg.nome : 'fazendinha'}`); }, 'off missing'));
+      }
+      const sea = extra.filter((id) => ITEMS[id].tema && ITEMS[id].tema === G.themeOn()), com = extra.filter((id) => !sea.includes(id));
+      const ids = [...own.filter((id) => G.count(id) > 0), ...sea, ...com];
+      if (!extra.length && !own.some((id) => G.count(id) > 0)) tray.append(h('div', { class: 'muted', style: 'padding:14px;font-size:17px' }, `Junte itens de ${ELEMENTS[tipo].nome} na ${reg ? reg.nome : 'fazendinha'}! 🏡`));
       for (const id of ids) {
+        if (id === sea[0]) tray.append(h('span', { class: 'tray-sep' }, '🎉 Época'));
+        if (id === com[0]) tray.append(h('span', { class: 'tray-sep' }, '⭐ Comuns'));
         const left = G.count(id) - (c[id] || 0);
         const t = token(id, left, () => {
           if (left <= 0 || chosen.length >= G.nestSlots()) { play('sad'); return; }
           chosen.push(id); play('drop'); nest.dropItem(ITEMS[id].emoji, itemRing(id)); setTimeout(() => play('splash'), 330); draw();
         }, left <= 0 ? 'off' : '');
-        if (S().tutorial < 2 && chosen.length < FORGE_MIN && ['trevo', 'concha', 'brasa'].includes(id)) t.classList.add('pointing');
+        if (S().tutorial < 2 && chosen.length < FORGE_MIN && id === 'trevo') t.classList.add('pointing');
         tray.append(t);
       }
-      const mixBtn = h('button', { class: 'btn', disabled: chosen.length < FORGE_MIN, onclick: startStir }, '🔨 Forjar!');
+      const mixBtn = h('button', { class: 'btn', disabled: chosen.length < FORGE_MIN || !G.forgeCheck(chosen).ok, onclick: startStir }, '🔨 Forjar!');
       if (S().tutorial < 2 && chosen.length >= FORGE_MIN) mixBtn.classList.add('pointing');
-      bottom.append(h('div', { class: 'row' }, chosen.length ? h('button', { class: 'btn ghost small', onclick: () => { chosen = []; play('pop'); draw(); } }, 'Limpar') : null, mixBtn), tray);
+      bottom.append(types, h('div', { class: 'row' }, chosen.length ? h('button', { class: 'btn ghost small', onclick: () => { chosen = []; play('pop'); draw(); } }, 'Limpar') : null, mixBtn), tray);
     } else if (phase === 'stir') {
       top.append(h('div', { class: 'nest-hint' }, `🔨 Bata o martelo na bigorna! Toque ${HITS} vezes`));
       const bar = h('div', { class: 'progress' }, h('i', { style: `width:${stirP * 100}%` }));
@@ -316,6 +358,7 @@ function renderNinho(sc, arg) {
   }
   function previewEl() {
     const p = G.previewMix(chosen);
+    if (p.invalido) return h('div', { class: 'chance' }, '⚠️', h('b', {}, p.falta ? `Coloque pelo menos 1 item de ${ELEMENTS[tipo].icone} ${ELEMENTS[tipo].nome}` : p.motivo));
     if (p.exato) {
       const f = FAMILIES[p.fam]; const known = S().descobertos[f.id * 3];
       return h('div', { class: 'chance' }, '💡', known ? `Receita do ${f.nomes[0]}!` : 'Combinação perfeita! Vai sair um companheiro de receita!');
@@ -323,9 +366,7 @@ function renderNinho(sc, arg) {
     if (p.tema) { const T = THEMES[p.tema]; return h('div', { class: 'chance theme-chance', style: `--tc:${T.cor};--tc2:${T.cor2}` }, T.icone, h('b', {}, `Vai sair um bicho de ${T.nome}!`), h('span', { class: 'muted' }, 'fica com você para sempre')); }
     const ch = p.chances; const good = (ch.raro + ch.epico + ch.lendario) * 100;
     const bar = h('div', { class: 'row', style: 'gap:2px;width:160px' }, ...['comum', 'incomum', 'raro', 'epico', 'lendario'].map((r) => h('i', { style: `width:${Math.max(ch[r] * 100, ch[r] > 0.001 ? 3 : 0)}%;background:${rarColor(r)}` })));
-    const els = Object.entries(G.elementChances(chosen)).sort((a, b) => b[1] - a[1]).filter(([, v]) => v >= 0.05).slice(0, 4);
-    return h('div', { class: 'chance' }, '⚡', bar, h('b', {}, good < 5 ? 'fraca' : good < 15 ? 'boa' : good < 30 ? 'forte' : 'máxima!'),
-      h('span', { class: 'elodds', title: 'Elementos que podem sair' }, ...els.map(([e, v]) => h('span', { title: ELEMENTS[e].nome, style: `font-size:${15 + Math.round(v * 18)}px` }, ELEMENTS[e].icone)), h('span', { class: 'muted' }, '+?')));
+    return h('div', { class: 'chance' }, h('span', { style: 'font-size:22px' }, ELEMENTS[p.el].icone), h('b', {}, `Bicho de ${ELEMENTS[p.el].nome}`), bar, h('b', {}, good < 5 ? 'fraca' : good < 15 ? 'boa' : good < 30 ? 'forte' : 'máxima!'));
   }
   // --- martelar na bigorna ---
   let zone = null; const HITS = 6;
@@ -398,7 +439,7 @@ function renderNinho(sc, arg) {
 function renameModal(a, done) {
   modal((box, close) => {
     const inp = h('input', { class: 'namebox', maxlength: 14, value: G.nomeDe(a) });
-    box.append(h('h2', {}, '✏️ Qual vai ser o nome?'), h('img', { src: thumb(a.sp, { shiny: a.shiny, size: 160 }), style: 'width:140px' }), inp,
+    box.append(h('h2', {}, '✏️ Qual vai ser o nome?'), h('img', { src: thumb(a.sp, { roupa: a.roupa, shiny: a.shiny, size: 160 }), style: 'width:140px' }), inp,
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: () => { a.apelido = ''; G.save(); close(); done?.(); } }, 'Nome original'),
         h('button', { class: 'btn', onclick: () => { a.apelido = inp.value.trim().slice(0, 14); if (a.apelido === SPECIES[a.sp].nome) a.apelido = ''; G.save(); play('heart'); close(); done?.(); } }, 'Pronto!')));
     setTimeout(() => inp.focus(), 100);
@@ -499,6 +540,35 @@ function farmRails(cur) {
   }
   return { el: wrap, refresh };
 }
+// as missões numa janela (antes ficavam numa barra que ocupava a tela)
+function missionsModal(cur) {
+  play('tap');
+  modal((box, close) => {
+    const ms = G.missions().slice().sort((a, b) => (G.missionReady(b) - G.missionReady(a)) || ((b.rid === cur) - (a.rid === cur)));
+    box.append(h('h2', {}, '📜 Missões'), h('p', { class: 'muted' }, 'As prontas ficam em verde. Toque numa missão para entregar ou ver o que falta.'));
+    const grid = h('div', { class: 'mis-grid' });
+    if (!ms.length) grid.append(h('div', { class: 'mis-empty' }, 'Nenhuma missão agora ✨'));
+    for (const m of ms) { const c = missionChip(m, cur); c.onclick = () => { close(); missionModal(m); }; grid.append(c); }
+    box.append(grid, h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Fechar')));
+  });
+}
+// trocar de fazendinha (e o mapa)
+function farmsModal(cur) {
+  play('tap');
+  modal((box, close) => {
+    box.append(h('h2', {}, '🏡 Fazendinhas'));
+    const grid = h('div', { class: 'farm-grid' }); let shownLocked = false;
+    for (const rr of REGIONS) {
+      const open = S().regioes[rr.id].aberta; if (!open && shownLocked) continue;
+      const fam = FAMILIES.find((f) => f.el === rr.el); const ready = open && G.amigosEm(rr.id).some((a) => a.bolsa?.length); const help = open && !S().regioes[rr.id].salvo;
+      grid.append(h('button', { class: 'farm-card' + (rr.id === cur ? ' on' : '') + (open ? '' : ' locked'), style: `--c1:${ELEMENTS[rr.el].cores[0]};--c2:${ELEMENTS[rr.el].cores[1]}`, onclick: () => { play('tap'); close(); if (!open) return bridgeModal(rr); if (rr.id !== cur || screen !== 'fazenda') { farmRid = rr.id; go('fazenda'); } } },
+        h('span', { class: 'rail-face' }, h('img', { src: thumb(fam.id * 3, { size: 96, silhouette: !open }), alt: '' })), h('b', {}, rr.nome), h('small', {}, open ? `${ELEMENTS[rr.el].icone} Nível ${G.farmLevel(rr.id)} · 🐾 ${G.amigosEm(rr.id).length}` : '🔒 Fechada'),
+        ready ? h('i', { class: 'dot' }) : help ? h('i', { class: 'rail-help' }, '!') : null));
+      if (!open) shownLocked = true;
+    }
+    box.append(grid, h('div', { class: 'actions' }, h('button', { class: 'btn blue', onclick: () => { close(); go('mapa'); } }, '🗺️ Mapa do Vale'), h('button', { class: 'btn ghost', onclick: close }, 'Fechar')));
+  });
+}
 function missionModal(m) {
   play('tap');
   modal((box, close) => {
@@ -507,7 +577,7 @@ function missionModal(m) {
     const desc = { fazenda: `Junte estes recursos para a fazendinha${reg ? ' ' + reg.nome : ''} subir de nível mais rápido.`, epoca: `Missão da época: troque pelos itens e ganhe um item especial que chama bichos de época na Forja!`,
       cocho: `Com mais bichos, ${BUILDINGS[m.obra]?.nome.toLowerCase()} precisa crescer para todos comerem e beberem bem${reg ? ' em ' + reg.nome : ''}.`, construir: `Os bichos de ${reg?.nome} precisam disto para trabalhar no ritmo certo. Use 🔨 Construir na fazendinha.`,
       evolucao: 'Ajude seu companheiro a juntar o que ele precisa. Depois é só usar o Cristal de Evolução na ficha dele!' }[m.tipo];
-    if (m.tipo === 'evolucao') { const a = S().amigos.find((x) => x.uid === m.uid); if (a) box.append(h('img', { src: thumb(a.sp, { shiny: a.shiny, size: 160 }), style: 'width:120px' })); }
+    if (m.tipo === 'evolucao') { const a = S().amigos.find((x) => x.uid === m.uid); if (a) box.append(h('img', { src: thumb(a.sp, { roupa: a.roupa, shiny: a.shiny, size: 160 }), style: 'width:120px' })); }
     else box.append(h('div', { class: 'big' }, m.icone));
     box.append(h('h2', {}, m.titulo), h('p', { class: 'muted' }, desc),
       h('div', { class: 'mis-big' }, ...rows.map((r) => h('div', { class: 'mis-item' + (r.ok ? ' ok' : '') }, h('span', { class: 'e' }, r.obra ? BUILDINGS[r.obra].icone : r.id === 'brilho' ? '🔷' : ITEMS[r.id].emoji), h('b', {}, r.obra ? BUILDINGS[r.obra].nome : `${Math.min(r.tem, r.n)}/${r.n}`), h('small', {}, r.obra ? (r.ok ? 'construído!' : 'construir') : ITEMS[r.id]?.nome || ''))),
@@ -538,51 +608,77 @@ function renderFazenda(sc, arg) {
   const bagEmoji = (a) => (a.bolsa?.length ? ITEMS[a.bolsa[a.bolsa.length - 1]]?.emoji : '🎁');
   const farm = farmScene(r, {
     zonas: g.zonas, abriveis: G.expandOptions(r.id).map((k) => ({ key: k })), recursos: resourcesView(r), obras: obrasView(r.id),
-    amigos: amigos.map((a) => ({ uid: a.uid, spId: a.sp, shiny: a.shiny, arch: SPECIES[a.sp].arch, stage: SPECIES[a.sp].stage, bolsa: a.bolsa?.length || 0, emoji: bagEmoji(a) })),
-    brilhos: g.brilhos, resgate: { salvo: g.salvo }, tema, kid: S().boneco, reveal: arg?.reveal, spawn: kidSpot[r.id],
+    amigos: amigos.filter((a) => a.uid !== G.avatarPet()?.uid).map((a) => ({ uid: a.uid, spId: a.sp, shiny: a.shiny, roupa: a.roupa, arch: SPECIES[a.sp].arch, stage: SPECIES[a.sp].stage, bolsa: a.bolsa?.length || 0, emoji: bagEmoji(a) })),
+    brilhos: g.brilhos, resgate: { salvo: g.salvo }, tema, kid: S().boneco, avatar: G.avatarPet(), noAvatar: G.playsDirect(), reveal: arg?.reveal, spawn: kidSpot[r.id],
     temaMortos: Object.keys(g.rec).filter((k) => k.startsWith('t:') && !G.themePropAlive(r.id, k)),
   });
   G.fillMissions(r.id);
   setScene(farm);
-  // ---------- interface ----------
-  const rails = farmRails(r.id); const rail = rails.el;
+  // ---------- interface: o jogo fica livre; os botões ficam nos cantos, como nos jogos de fazendinha ----------
+  // cima/esquerda: a fazendinha (toque para trocar) e os avisos · baixo/esquerda: missões e câmera
+  // baixo/direita: 🔨 construir/editar/aumentar, 🐾 bichos e 🎒 pegar tudo (só quando tem algo)
   const info = h('div', { class: 'farm-info' });
   const workers = h('div', { class: 'workers' });
   const side = h('div', { class: 'farm-side' });
+  const left = h('div', { class: 'farm-left' });
   const build = h('div', { class: 'build-panel', hidden: true });
-  const camBox = h('div', { class: 'cam-ctrl' },
+  const camBox = h('div', { class: 'cam-ctrl', hidden: true },
     h('button', { title: 'Girar para a esquerda', onclick: () => { play('tap'); farm.rotateSmooth(-0.6); } }, '⟲'),
     h('button', { title: 'Girar para a direita', onclick: () => { play('tap'); farm.rotateSmooth(0.6); } }, '⟳'),
     h('button', { title: 'Ver de cima', onclick: () => { play('tap'); farm.tiltTo(1); } }, '⬇️', h('small', {}, 'cima')),
     h('button', { title: 'Ver de frente', onclick: () => { play('tap'); farm.tiltTo(0.15); } }, '➡️', h('small', {}, 'frente')),
-    h('button', { title: 'Voltar para o personagem', onclick: () => { play('tap'); farm.recenter(); } }, '🎯'));
-  sc.append(rail, info, side, h('div', { class: 'grow passthru' }), workers, build, camBox);
+    h('button', { title: 'Voltar para mim', onclick: () => { play('tap'); farm.recenter(); } }, '🎯'));
+  sc.append(info, left, side, h('div', { class: 'grow passthru' }), workers, build, camBox);
   sc.classList.add('farm-screen'); const unclass = () => sc.classList.remove('farm-screen');
+  const fab = (ico, label, cls, onclick, extra) => h('button', { class: 'fab ' + cls, onclick, title: label, 'aria-label': label }, h('span', { class: 'ico' }, ico), h('span', { class: 'lb' }, label), extra || null);
+  const at = (e) => { const b = e.currentTarget.getBoundingClientRect(); return [b.left + b.width / 2, b.top]; };
+  function hammerMenu(e) {
+    play('tap'); const [x, y] = at(e); const st = G.expandState(r.id);
+    actionMenu(x, y, { icon: '🔨', title: 'Construção', sub: `${r.nome} · nível ${G.farmLevel(r.id)}`, actions: [
+      { ico: '🔨', label: 'Construir', on: () => openShop() }, { ico: '✏️', label: 'Editar', on: () => openEdit() },
+      { ico: '🧱', label: st.ok ? 'Aumentar lote ✨' : 'Aumentar lote', on: () => { if (st.precisa) return farmLevelModal(r); const ab = G.expandOptions(r.id); toast('Toque num cadeado dourado 🔒✨', innerWidth / 2 - 60, innerHeight / 2); if (ab.length === 1) expandZoneModal(r, ab[0]); } }] });
+  }
+  function petsMenu(e) {
+    play('tap'); const [x, y] = at(e); const am = G.amigosEm(r.id); const ready = am.reduce((t, a) => t + (a.bolsa?.length || 0), 0);
+    actionMenu(x, y, { icon: '🐾', title: 'Bichos desta fazendinha', sub: `${am.length}/${G.farmSlots(r.id)} lugares`, actions: [
+      { ico: '➕', label: 'Colocar bicho', on: () => pickAmigoModal(r) }, { ico: '🎒', label: ready ? `Pegar tudo (${ready})` : 'Nada para pegar', on: collectAll, disabled: !ready },
+      { ico: '🛡️', label: 'Ver equipe', on: () => go('amigos') }] });
+  }
   function drawUi() {
-    info.innerHTML = ''; side.innerHTML = ''; workers.innerHTML = '';
+    info.innerHTML = ''; side.innerHTML = ''; workers.innerHTML = ''; left.innerHTML = '';
     const am = G.amigosEm(r.id); const ready = am.reduce((t, a) => t + (a.bolsa?.length || 0), 0);
     const fl = G.farmLevel(r.id), fx = G.farmXp(r.id), fn = G.farmXpNeed(fl); const cs = G.cochoState(r.id);
-    info.append(h('span', { class: 'chip farm-title', style: `--c1:${ELEMENTS[r.el].cores[0]}` }, ELEMENTS[r.el].icone, ' ', r.nome),
-      h('button', { class: 'chip farm-lvl', title: 'Nível da fazendinha: sobe trabalhando aqui e cumprindo missões', onclick: () => farmLevelModal(r) }, h('b', {}, `⭐ Nv ${fl}`), h('span', { class: 'fbar' }, h('i', { style: `width:${fl >= G.FARM_MAX ? 100 : Math.min(100, fx / fn * 100)}%` })), h('small', {}, `🧱 ${g.zonas.length}/${G.zonesForLevel(fl)}`)),
-      h('span', { class: 'chip', title: 'Companheiros trabalhando aqui' }, `🐾 ${am.length}/${G.farmSlots(r.id)}`));
-    if (G.isCold(r.id)) info.append(h('button', { class: 'chip need-chip', onclick: () => openShop('sobrev') }, '🥶 Que frio!', h('small', {}, ' · construa uma fogueira')));
-    if (am.length && !cs.ok) info.append(h('button', { class: 'chip need-chip', onclick: () => { const m = G.missions().find((x) => x.rid === r.id && x.tipo === 'construir'); if (cs.vazio) return fillModal(r); if (m) missionModal(m); } }, cs.vazio ? '🧺 Cesta vazia' : cs.fome ? '🧺 Falta o comedouro' : '💧 Falta o bebedouro', h('small', {}, ' · trabalham devagar')));
-    if (cs.com) info.append(h('button', { class: 'chip', title: 'Comida guardada na cesta do comedouro', onclick: () => fillModal(r) }, `🧺 ${cs.comida}/${cs.cap}`));
-    if (tema) info.append(h('button', { class: 'chip theme-chip', style: `--tc:${THEMES[tema].cor};--tc2:${THEMES[tema].cor2}`, onclick: () => themeModal(tema) }, THEMES[tema].icone, ' ', THEMES[tema].nome));
-    if (!g.salvo) info.append(h('button', { class: 'rescue-banner', onclick: () => goNpc() }, h('img', { src: thumb(0, { npc: r.resgate, size: 128 }) }), h('b', {}, `Socorro! Ajude ${r.resgate.quem}!`)));
+    const elsewhere = REGIONS.some((rr) => rr.id !== r.id && S().regioes[rr.id].aberta && G.amigosEm(rr.id).some((a) => a.bolsa?.length));
+    // a fazendinha: nome (toca e troca), nível e lotes
+    info.append(h('div', { class: 'farm-head' },
+      h('button', { class: 'fh-name', style: `--c1:${ELEMENTS[r.el].cores[0]}`, onclick: () => farmsModal(r.id) }, h('span', { class: 'fh-el' }, ELEMENTS[r.el].icone), h('b', {}, r.nome), h('span', { class: 'fh-more' }, '▾'), elsewhere ? h('i', { class: 'dot' }) : null),
+      h('button', { class: 'fh-lvl', title: 'Nível da fazendinha', onclick: () => farmLevelModal(r) }, h('span', { class: 'fh-star' }, String(fl)), h('span', { class: 'fbar' }, h('i', { style: `width:${fl >= G.FARM_MAX ? 100 : Math.min(100, fx / fn * 100)}%` })), h('small', {}, `🧱 ${g.zonas.length}/25 lotes · 🐾${am.length}/${G.farmSlots(r.id)}`))));
+    // avisos: só ícones, o texto vem ao tocar
+    const alerts = h('div', { class: 'farm-alerts' });
+    const alert = (ico, txt, cls, on) => h('button', { class: 'alert-btn ' + cls, title: txt, onclick: on }, ico, h('span', {}, txt));
+    if (G.isCold(r.id)) alerts.append(alert('🥶', 'Que frio! Construa uma fogueira', 'warn', () => openShop('sobrev')));
+    if (am.length && !cs.ok) alerts.append(alert(cs.vazio ? '🧺' : cs.fome ? '🧺' : '💧', cs.vazio ? 'Cesta vazia' : cs.fome ? 'Falta o comedouro' : 'Falta o bebedouro', 'warn', () => { const m = G.missions().find((x) => x.rid === r.id && x.tipo === 'construir'); if (cs.vazio) return fillModal(r); if (m) missionModal(m); }));
+    else if (cs.com) alerts.append(alert('🧺', `Cesta ${cs.comida}/${cs.cap}`, '', () => fillModal(r)));
+    if (tema) alerts.append(alert(THEMES[tema].icone, THEMES[tema].nome, 'theme', () => themeModal(tema)));
+    if (!g.salvo) alerts.append(h('button', { class: 'alert-btn sos', onclick: () => goNpc() }, h('img', { src: thumb(0, { npc: r.resgate, size: 96 }) }), h('span', {}, `Ajude ${r.resgate.quem}!`)));
+    info.append(alerts);
+    // os bichos trabalhando (a barrinha embaixo)
     for (const a of am) {
-      const tk = G.taskOf(a); const ti = G.TASK_INFO[tk] || { icone: '💤', nome: 'Esperando uma ordem' };
+      const tk = G.taskOf(a); const ti = G.TASK_INFO[tk] || { icone: '💤', nome: 'Descansando' };
       const pr = a.task ? Math.min(1, (Date.now() - a.task.ini) / Math.max(1, a.task.fim - a.task.ini)) : 0;
-      workers.append(h('button', { class: 'worker' + (tk === 'cheio' ? ' full' : a.task ? ' working' : ' idle'), style: `--p:${(pr * 100).toFixed(1)}%`, title: `${G.nomeDe(a)}: ${ti.nome}`, onclick: (e) => { const w = farm.walkers.find((x) => x.uid === a.uid); if (w) { const p = toScreen(w.c, w.c.userData.height); menuFor({ tipo: 'amigo', walker: w, obj: w.c }, p.x, p.y); } else amigoMiniModal(a); } }, h('img', { src: thumb(a.sp, { shiny: a.shiny, size: 96 }) }), h('span', {}, ti.icone), a.bolsa?.length ? h('i', { class: 'n' }, a.bolsa.length) : null));
+      workers.append(h('button', { class: 'worker' + (tk === 'cheio' ? ' full' : a.task ? ' working' : ' idle'), style: `--p:${(pr * 100).toFixed(1)}%`, title: `${G.nomeDe(a)}: ${ti.nome}`, onclick: () => { const w = farm.walkers.find((x) => x.uid === a.uid); if (w) { const p = toScreen(w.c, w.c.userData.height); menuFor({ tipo: 'amigo', walker: w, obj: w.c }, p.x, p.y); } else amigoMiniModal(a); } }, h('img', { src: thumb(a.sp, { roupa: a.roupa, shiny: a.shiny, size: 96 }) }), h('span', {}, ti.icone), a.bolsa?.length ? h('i', { class: 'n' }, a.bolsa.length) : null));
     }
-    const sideBtn = (ico, label, cls, onclick, extra) => h('button', { class: 'side-btn ' + cls, onclick }, h('span', { class: 'ico' }, ico), h('span', { class: 'lb' }, label), extra || null);
-    const place = sideBtn('➕', 'Bicho', 'green', () => pickAmigoModal(r));
-    if (S().tutorial === 2 && !am.length) place.classList.add('pointing');
+    // esquerda: missões e câmera
+    const nReady = G.missions().filter((m) => G.missionReady(m)).length;
+    left.append(fab('📜', 'Missões', 'mis' + (nReady ? ' ready' : ''), () => missionsModal(r.id), nReady ? h('i', { class: 'n' }, nReady) : null),
+      fab('🎥', 'Câmera', 'cam' + (camBox.hidden ? '' : ' on'), () => { play('tap'); camBox.hidden = !camBox.hidden; drawUi(); }));
+    // direita: pegar tudo (quando tem), bichos e o martelo
     const canBuild = Object.keys(BUILDINGS).some((id) => G.buildState(id, r.id).ok);
-    side.append(sideBtn('✏️', 'Editar', 'blue', () => openEdit()), sideBtn('🔨', 'Construir', 'gold' + (canBuild && S().tutorial >= 4 && !S().base.bancada ? ' pointing' : ''), () => openShop()), place, (() => { const b = sideBtn('🎒', 'Pegar tudo', 'gold', collectAll, ready ? h('i', { class: 'n' }, ready) : null); if (!ready) b.disabled = true; return b; })(),
-      sideBtn('🧱', 'Aumentar', 'violet' + (G.expandState(r.id).ok ? ' pointing-soft' : ''), () => { play('tap'); const st = G.expandState(r.id); if (st.precisa) return farmLevelModal(r); const ab = G.expandOptions(r.id); toast('Toque num cadeado dourado 🔒✨', innerWidth / 2 - 60, innerHeight / 2); if (ab.length === 1) expandZoneModal(r, ab[0]); }),
-      sideBtn(h('img', { src: kidThumb(S().boneco, 96) }), 'Visual', 'ghost', () => { play('tap'); go('boneco', { back: 'fazenda' }); }));
-    rails.refresh();
+    const pets = fab('🐾', 'Bichos', 'green', petsMenu, am.length < G.farmSlots(r.id) && S().amigos.some((a) => !a.local) ? h('i', { class: 'n plus' }, '+') : null);
+    if (S().tutorial === 2 && !am.length) pets.classList.add('pointing');
+    const ham = fab('🔨', 'Construir', 'hammer' + (canBuild && S().tutorial >= 4 && !S().base.bancada ? ' pointing' : '') + (G.expandState(r.id).ok ? ' glow' : ''), hammerMenu);
+    if (ready) side.append(fab('🎒', `Pegar ${ready}`, 'gold get', collectAll, h('i', { class: 'n' }, ready)));
+    side.append(pets, ham);
   }
   // ---------- o personagem faz as coisas ----------
   const busy = () => farm.kidBusy;
@@ -671,15 +767,15 @@ function renderFazenda(sc, arg) {
   }
   // quem pode ir fazer esta tarefa neste alvo (bicho livre com a habilidade)
   function helpersFor(tipo, alvo) { return G.amigosEm(r.id).filter((a) => !a.task && G.petCommands(a).some((c) => c.tipo === tipo && c.alvos.includes(alvo))); }
-  const helperActs = (tipo, alvo, A) => helpersFor(tipo, alvo).slice(0, 2).map((a) => A(h('img', { src: thumb(a.sp, { shiny: a.shiny, size: 64 }), class: 'am-pet' }), `Mandar ${G.nomeDe(a)}`, () => orderPet(a, tipo, alvo)));
+  const helperActs = (tipo, alvo, A) => helpersFor(tipo, alvo).slice(0, 2).map((a) => A(h('img', { src: thumb(a.sp, { roupa: a.roupa, shiny: a.shiny, size: 64 }), class: 'am-pet' }), `Mandar ${G.nomeDe(a)}`, () => orderPet(a, tipo, alvo)));
   // ---------- o mini menu de ações ----------
   function menuFor(hit, x, y) {
     const t = hit.tipo; const now = Date.now();
     const A = (ico, label, on, dis, hint) => ({ ico, label, on, disabled: !!dis, hint });
-    if (t === 'eu') return actionMenu(x, y, { icon: h('img', { src: kidThumb(S().boneco, 64) }), title: S().boneco.nome || 'Você', sub: `Nível ${S().nivel} · 🍗 energia ${Math.round(G.energy())}/100`, actions: [A('🍽️', 'Comer', () => eatModal()), A('👤', 'Mudar visual', () => go('boneco', { back: 'fazenda' })), A('👋', 'Acenar', () => { play('heart'); farm.kidAct('acenar', 1.4); }), A('💃', 'Dançar', () => { play('fanfare'); farm.kidAct('comemorar', 2.4); })] });
+    if (t === 'eu') return actionMenu(x, y, { icon: h('img', { src: meThumb(64) }), title: meName(), sub: `Nível ${S().nivel} · 🍗 energia ${Math.round(G.energy())}/100`, actions: [A('🍽️', 'Comer', () => eatModal()), A('👤', 'Mudar visual', () => go('boneco', { back: 'fazenda' })), A('👋', 'Acenar', () => { play('heart'); farm.kidAct('acenar', 1.4); }), A('💃', 'Dançar', () => { play('fanfare'); farm.kidAct('comemorar', 2.4); })] });
     if (t === 'recurso') {
       const res = hit.data; const acao = G.PLAYER_ACTION[res.tipo]; const st = g.rec[res.id]; const vivo = hit.vivo;
-      const info = { arvore: ['🌳', 'Árvore', 'Dá 🪵 Madeira', '🪓', 'Cortar'], rocha: ['⛰️', 'Rocha', 'Dá 🔩 Ferro, às vezes 🪨 e 💎', '⛏️', 'Minerar'], arbusto: ['🫐', 'Arbusto de frutinhas', 'Dá 🍎 Fruta e itens da região', '🧺', 'Catar'] }[res.tipo];
+      const vv = resVariant(r.el, res.tipo, res.id); const info = [...RES_INFO[vv]]; if (vv === res.tipo && RES_EL_NAME[r.el]?.[res.tipo]) info[1] = RES_EL_NAME[r.el][res.tipo];
       const busyBy = st?.por ? S().amigos.find((q) => q.uid === st.por) : null;
       return actionMenu(x, y, { icon: info[0], title: info[1], sub: busyBy ? `🐾 ${G.nomeDe(busyBy)} está trabalhando aqui` : vivo ? info[2] : `⏳ Volta em ${fmtTime((st?.livre || 0) - now)}`, actions: [A(info[3], info[4], () => gather(hit), !vivo, vivo ? '' : 'Está crescendo'), ...(vivo && !busyBy ? helperActs(acao, res.id, A) : [])] });
     }
@@ -715,10 +811,14 @@ function renderFazenda(sc, arg) {
       const cmds = ordered ? [A('✋', 'Parar', () => { G.stopPet(a); play('pop'); sync(); })] : G.petCommands(a).filter((c) => c.ok).map((c) => A(c.icone, c.nome, () => orderPet(a, c.tipo)));
       if (a.bolsa?.length) cmds.unshift(A('🎒', `Pegar (${a.bolsa.length})`, () => { collectFrom(a); sync(); }));
       cmds.push(A('🔎', ex ? 'Explorar: ligado ✓' : 'Explorar: desligado', () => { const on = G.setExplore(a, !ex); play(on ? 'pop' : 'tap'); const pp = farm.walkerPos(a.uid); if (pp) { const q = toScreenV(pp.clone().setY(1.2)); toast(on ? '🔎 Vou explorar!' : '💤 Vou descansar', q.x, q.y); } sync(); }));
-      return actionMenu(x, y, { icon: h('img', { src: thumb(a.sp, { shiny: a.shiny, size: 96 }) }), title: G.nomeDe(a), sub: ordered ? `${ti.icone} ${ti.nome} · falta ${fmtTime(a.task.fim - now)}` : a.task ? `🔎 Explorando · bolsa ${a.bolsa?.length || 0}/${G.bagCap(a)}` : tk === 'cheio' ? '🎒 Bolsa cheia!' : `Nv ${a.nivel} · descansando`, actions: [
+      return actionMenu(x, y, { icon: h('img', { src: thumb(a.sp, { roupa: a.roupa, shiny: a.shiny, size: 96 }) }), title: G.nomeDe(a), sub: ordered ? `${ti.icone} ${ti.nome} · falta ${fmtTime(a.task.fim - now)}` : a.task ? `🔎 Explorando · bolsa ${a.bolsa?.length || 0}/${G.bagCap(a)}` : tk === 'cheio' ? '🎒 Bolsa cheia!' : `Nv ${a.nivel} · descansando`, actions: [
         ...cmds,
         A('💕', 'Carinho', () => petAction(w)), A(food === 'racao' ? '🥗' : '🍎', food ? `Dar ${ITEMS[food].nome.toLowerCase()}` : 'Sem comida', () => { if (G.feed(a, food)) { play('heart'); farm.petHappy(a.uid); say('😋 +xp', farm.kid, 1.4); updateHud(); } }, !food),
         ...(m ? [A('🧬', 'Missão de evoluir', () => missionModal(m))] : []), A('📋', 'Ficha', () => go('perfil', a.uid)), A('🏠', 'Descansar', () => { G.placeAmigo(a, null); go('fazenda'); })] });
+    }
+    if (t === 'lagoa') {
+      const ok = G.canFishIn(r.id); const ready = G.pondReady(r.id, hit.key); const st = g.rec[G.pondKey(hit.key)];
+      return actionMenu(x, y, { icon: ok ? '🎣' : '🌋', title: ok ? 'Lagoinha' : 'Lagoa de lava', sub: !ok ? 'Quente demais para pescar!' : ready ? 'Peixes, camarões e surpresas!' : `🐟 Os peixes voltam em ${fmtTime((st?.livre || 0) - now)}`, actions: [A('🎣', 'Pescar', () => goFish(hit), !ok || !ready, ready ? '' : 'Os peixes fugiram por um tempinho')] });
     }
     if (t === 'brilho') return actionMenu(x, y, { icon: '✨', title: 'Brilho', sub: 'Um item escondido!', actions: [A('✨', 'Pegar', () => pickSparkle(hit.obj))] });
     if (t === 'epoca') return actionMenu(x, y, { icon: THEMES[tema].icone, title: `Presente de ${THEMES[tema].nome}`, sub: `Dá ${ITEMS[THEME_ITEM[tema]].emoji} ${ITEMS[THEME_ITEM[tema]].nome}`, actions: [A('🎁', 'Pegar', () => pickTheme(hit.id))] });
@@ -728,6 +828,31 @@ function renderFazenda(sc, arg) {
   function hungry() { if (G.tired() && Date.now() - hungryT > 15000) { hungryT = Date.now(); say('😮‍💨 Estou com fome! Toque em mim e escolha Comer 🍢', farm.kid, 1.6); } }
   function walkToObra(o, then) { farm.walkTo(o.x, o.z, { stopAt: BUILDINGS[o.tipo].r + 0.45, marker: false, onArrive: then }); }
   function moveObraStart(uid) { const o = G.obrasOf(r.id).find((q) => q.uid === uid); openEdit(catOf(BUILDINGS[o.tipo])); selectObra(o); }
+  // pescar: a boia cai na água, espera o peixe e, quando afundar, toque em PUXAR!
+  let fishing = false;
+  function goFish(hit) {
+    if (fishing) return; fishing = true;
+    const a = Math.atan2(farm.kidPos.x - hit.x, farm.kidPos.z - hit.z); const bx = hit.x + Math.sin(a) * hit.r * 0.35, bz = hit.z + Math.cos(a) * hit.r * 0.35;
+    farm.walkTo(hit.x + Math.sin(a) * (hit.r + 0.4), hit.z + Math.cos(a) * (hit.r + 0.4), { stopAt: 0.2, marker: false, face: [hit.x, hit.z], onArrive: () => {
+      play('splash'); farm.setBobber(bx, bz, 'espera'); const wait = 1800 + Math.random() * 2200; kidTimer('🎣', bx, bz, 0.9, wait / 1000); farm.kidAct('regar', wait / 1000 + 2);
+      say('🎣 Esperando o peixe…', null);
+      setTimeout(() => {
+        farm.clearTimer('kid'); farm.setBobber(bx, bz, 'fisgou'); play('pop');
+        let done = false;
+        const btn = h('button', { class: 'pull-btn', onpointerdown: (e) => { e.stopPropagation(); finish(true); } }, '🎣 PUXAR!');
+        document.body.append(btn);
+        const finish = (fisgou) => {
+          if (done) return; done = true; btn.remove(); farm.setBobber(0, 0, null); farm.kid.userData.ctrl.stop?.(); fishing = false;
+          const res = G.fish(r.id, hit.key, fisgou);
+          if (!res) return;
+          if (res.item === 'bota') { play('sad'); say(fisgou ? '👢 Era só uma bota velha! (+2 🪙)' : '💨 O peixe escapou… e veio uma bota! (+2 🪙)'); }
+          else { play('collect'); farm.kidAct('comemorar', 0.8); say(`${ITEMS[res.item].emoji} Pegou ${res.n > 1 ? res.n + '× ' : ''}${ITEMS[res.item].nome}!`); }
+          flyItems(Array(res.n).fill(res.item), new farm.kid.position.constructor(bx, 0.6, bz)); flushNotices(); updateHud(); sync();
+        };
+        setTimeout(() => finish(false), 1500);
+      }, wait);
+    } });
+  }
   function pickSparkle(obj) { farm.walkTo(obj.position.x, obj.position.z, { stopAt: 0.5, marker: false, onArrive: () => farm.kidAct('catar', 0.7, null, () => { if (!obj.parent) return; const item = G.collectSparkle(r.id); if (!item) return; play('coin'); farm.popAt(obj, '#fff3a0'); farm.setSparkles(S().regioes[r.id].brilhos); lastSpark = S().regioes[r.id].brilhos; flyItems([item], farm.kid); flushNotices(); }) }); }
   function pickTheme(id) { const p = farm.themePos(id); if (!p) return; farm.walkTo(p.x, p.z, { stopAt: 0.6, marker: false, onArrive: () => farm.kidAct('catar', 1.0, null, () => { const got = G.collectThemeProp(r.id, id); if (!got) return; play('fanfare'); farm.takeThemeProp(id); flyItems(got, farm.kid); flushNotices(); sync(); }) }); }
   // ---------- modo edição (mover, girar e guardar o que já é seu) e modo construir (fazer coisa nova) ----------
@@ -959,7 +1084,7 @@ function fornoModal() {
 function amigoMiniModal(a) {
   modal((box, close) => {
     const s = SPECIES[a.sp]; const tk = G.taskOf(a); const ti = G.TASK_INFO[tk] || { icone: '💤', nome: 'Esperando uma ordem' };
-    box.append(h('img', { src: thumb(a.sp, { shiny: a.shiny, size: 160 }), style: 'width:130px' }), h('h2', {}, G.nomeDe(a)),
+    box.append(h('img', { src: thumb(a.sp, { roupa: a.roupa, shiny: a.shiny, size: 160 }), style: 'width:130px' }), h('h2', {}, G.nomeDe(a)),
       h('p', {}, `Nível ${a.nivel} · ${s.estagio} · `, h('span', { class: 'stars' }, stars(s.rar))),
       h('p', {}, h('b', {}, `${ti.icone} ${ti.nome}`)), skillChips(a.sp),
       h('p', { class: 'muted' }, `Rende ~${yieldOf(a.sp).toFixed(1)} itens por tarefa. Toque nele na fazendinha para dar uma ordem!`),
@@ -1046,7 +1171,9 @@ function farmLevelModal(r) {
     const fl = G.farmLevel(r.id), fx = G.farmXp(r.id), fn = G.farmXpNeed(fl); const g = S().regioes[r.id];
     box.append(h('div', { class: 'big' }, '🏡⭐'), h('h2', {}, `${r.nome} · nível ${fl}`),
       h('div', { class: 'fbar big' }, h('i', { style: `width:${fl >= G.FARM_MAX ? 100 : Math.min(100, fx / fn * 100)}%` })), h('p', { class: 'muted' }, fl >= G.FARM_MAX ? 'Nível máximo!' : `${fx}/${fn} para o nível ${fl + 1}`),
-      h('p', {}, `Você abriu ${g.zonas.length} de ${G.zonesForLevel(fl)} lotes possíveis neste nível.${fl < G.FARM_MAX ? ` No nível ${fl + 1}, dá para abrir até ${G.zonesForLevel(fl + 1)}.` : ''}`),
+      h('div', { class: 'lot-map' }, ...Array.from({ length: 25 }, (_, i) => { const k = `${i % 5 - 2},${Math.floor(i / 5) - 2}`; const open = g.zonas.includes(k); return h('i', { class: open ? 'open' : '' }, open ? '' : '🔒'); })),
+      h('p', {}, h('b', {}, `Este mundo tem 25 lotes. Você abriu ${g.zonas.length}.`)),
+      h('p', { class: 'muted' }, g.zonas.length >= 25 ? 'Todos os lotes abertos! 🎉' : `No nível ${fl} dá para abrir até ${lotes(G.zonesForLevel(fl))}.${fl < G.FARM_MAX ? ` No nível ${fl + 1}: até ${lotes(G.zonesForLevel(fl + 1))}. No nível ${G.FARM_MAX}: todos os 25.` : ''}`),
       h('div', { class: 'tips' }, h('b', {}, 'Como subir de nível:'), h('span', {}, '🪓 cortar, ⛏️ minerar e 🫐 catar aqui'), h('span', {}, '🌰 plantar, 💦 regar e 🧺 colher'), h('span', {}, '🎒 pegar os itens dos companheiros'), h('span', {}, '📜 cumprir as missões desta fazendinha'), h('span', {}, '🔨 construir')),
       h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: close }, 'Entendi')));
   });
@@ -1134,14 +1261,34 @@ function renderAmigos(sc) {
   const grid = h('div', { class: 'grid' });
   if (!s.amigos.length) grid.append(h('div', { class: 'card' }, 'Você ainda não tem companheiros. Vá à 🔨 Forja e forje o primeiro!'));
   for (const a of list) {
-    const c = G.canEvolve(a);
-    grid.append(monCard(a, () => { play('tap'); go('perfil', a.uid); }, { tag: c.ok ? '🌟 Evoluir!' : '' }));
+    const c = G.canEvolve(a); const p = G.evoPlan(a);
+    const evo = !p ? '⭐ Adulto' : c.ok ? '🌟 Pronto para evoluir!' : !p.lvlOk ? `🧬 Evolui no Nv ${p.need}` : `🧬 Falta: ${[!p.misOk && 'itens', !p.cristalOk && 'cristal'].filter(Boolean).join(' e ')}`;
+    grid.append(monCard(a, () => { play('tap'); go('perfil', a.uid); }, { tag: c.ok ? '🌟 Evoluir!' : '', evo, ready: c.ok }));
   }
   sc.append(h('div', { class: 'scroll grow' }, grid));
 }
+// o guarda-roupa: cabeça, rosto e pescoço, cada um com cor (as fantasias de época ficam sempre)
+const lotes = (n) => `${n} ${n === 1 ? 'lote' : 'lotes'}`;
+function wardrobeModal(a, done) {
+  play('tap'); const r = structuredClone(a.roupa || {}); let slot = 'cabeca';
+  modal((box, close) => {
+    const draw = () => {
+      box.innerHTML = ''; const W = WARDROBE[slot]; const cur = r[slot] || {};
+      const prev = h('img', { class: 'ward-prev', src: thumb(a.sp, { roupa: r, shiny: a.shiny, size: 192 }) });
+      box.append(h('h2', {}, `👗 Roupinhas de ${G.nomeDe(a)}`), prev,
+        FAMILIES[SPECIES[a.sp].fam].tema ? h('p', { class: 'muted' }, 'A fantasia de época fica sempre; dá para combinar com estas roupinhas.') : null,
+        h('div', { class: 'tabs build-tabs' }, ...Object.entries(WARDROBE).map(([k, w]) => h('button', { class: 'tab' + (slot === k ? ' on' : ''), onclick: () => { slot = k; play('tap'); draw(); } }, `${w.icone} ${w.nome}`))),
+        h('div', { class: 'opts' }, h('button', { class: 'opt' + (!cur.k ? ' on' : ''), onclick: () => { delete r[slot]; play('tap'); draw(); } }, '🚫 Nada'),
+          ...W.itens.map(([k, nome, ico, lv]) => { const lk = S().nivel < lv && cur.k !== k; return h('button', { class: 'opt' + (cur.k === k ? ' on' : '') + (lk ? ' lock' : ''), onclick: () => { if (lk) { play('sad'); return toast(`🔒 Libera no nível ${lv}!`, innerWidth / 2 - 60, innerHeight / 2); } r[slot] = { k, cor: cur.cor || WARDROBE_COLORS[0] }; play('tap'); draw(); } }, h('span', {}, ico), nome, lk ? h('em', {}, `🔒 Nv ${lv}`) : null); })),
+        cur.k && slot !== 'rosto' || (cur.k && slot === 'rosto') ? h('div', { class: 'swatches' }, ...WARDROBE_COLORS.map((c) => h('button', { class: 'sw' + (cur.cor === c ? ' on' : ''), style: `background:${c}`, onclick: () => { r[slot].cor = c; play('tap'); draw(); } }))) : null,
+        h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Cancelar'), h('button', { class: 'btn green', onclick: () => { G.setRoupa(a, r); play('fanfare'); close(); done?.(); } }, '✔ Vestir')));
+    };
+    draw();
+  });
+}
 function renderPerfil(sc, uid) {
   const a = S().amigos.find((x) => x.uid === uid); if (!a) return go('amigos');
-  const show = showcaseScene(a.sp, a.shiny); setScene(show);
+  const show = showcaseScene(a.sp, a.shiny, a.roupa); setScene(show);
   sc.append(h('button', { class: 'btn ghost small back', onclick: () => go('amigos') }, '⬅ Voltar'));
   const card = h('div', { class: 'card profile' }); sc.append(h('div', { class: 'grow passthru' }), card);
   let dragX = null; const cv = $('#stage');
@@ -1157,12 +1304,48 @@ function renderPerfil(sc, uid) {
       h('div', { class: 'row wrap' }, elChip(s.el), h('span', { class: 'chip' }, '⚡ ', ELEMENTS[s.el].dom), h('span', { class: 'chip' }, `${s.estagio}${a.apelido ? ' · ' + s.nome : ''}`), h('span', { class: 'chip' }, a.local ? `🏡 ${REGIONS.find((r) => r.id === a.local).nome}` : '🏠 Descansando')),
       h('div', { class: 'row' }, h('b', {}, `Nível ${a.nivel}`), h('div', { class: 'bar grow' }, h('i', { style: `width:${a.nivel >= 20 ? 100 : (a.xp / G.amigoXpNeed(a)) * 100}%` })), h('span', { class: 'muted' }, a.nivel >= 20 ? 'máximo' : `${a.xp}/${G.amigoXpNeed(a)}`)),
       h('div', { class: 'row wrap' }, h('b', {}, 'Trabalho:'), ...skillsOf(a.sp).map((k) => h('span', { class: 'chip', title: SKILLS[k.id].desc }, SKILLS[k.id].icone, ' ', SKILLS[k.id].nome, ' ', h('span', { class: 'stars' }, '★'.repeat(Math.min(7, k.nivel))))), h('span', { class: 'chip' }, `🎒 ~${yieldOf(a.sp).toFixed(1)} itens/tarefa`)),
-      s.stage < 2 ? h('p', { class: 'muted', style: 'margin:0' }, `🔷 Evolui no nível ${EVOLVE_AT[s.stage]} com ${EVOLVE_COST[s.stage]} Cristal de Evolução → vira ${S().descobertos[a.sp + 1] ? SPECIES[a.sp + 1].nome : '???'}${SPECIES[a.sp + 1].arch !== s.arch ? ' (muda de forma!)' : ''}: habilidades +1 nível${s.stage === 1 ? ', +1 habilidade nova, armadura e emblema' : ', crista e mais força'}.`) : h('p', { class: 'muted', style: 'margin:0' }, '🏅 Forma final! Pode entrar numa Fusão do Trovão.'),
+      evoSummary(),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn ghost small', disabled: petLeft > 0, onclick: () => { if (G.pet(a)) { show.hearts(); show.happy(); play('heart'); draw(); } } }, petLeft > 0 ? `💕 Carinho em ${fmtTime(petLeft)}` : '💕 Fazer carinho'),
         h('button', { class: 'btn green small', onclick: () => placeModal(a, () => draw()) }, '🏡 Fazendinha'),
+        h('button', { class: 'btn blue small', onclick: () => wardrobeModal(a, () => { show.set(a.sp, a.shiny, a.roupa); draw(); }) }, '👗 Roupinhas'),
         h('button', { class: 'btn ghost small', disabled: !G.has('fruta') && !G.has('racao'), onclick: () => { if (G.feed(a, G.has('racao') ? 'racao' : 'fruta')) { show.hearts(); show.happy(); play('heart'); draw(); } } }, G.has('racao') ? `🥗 Ração (${S().itens.racao})` : `🍎 Dar fruta (${S().itens.fruta || 0})`),
-        s.stage < 2 ? h('button', { class: 'btn gold small' + (ev.ok ? ' pointing' : ''), disabled: !ev.ok, title: ev.motivo || '', onclick: () => doEvolve() }, ev.ok ? '🌟 Evoluir!' : `🌟 ${ev.motivo}`) : null));
+        null));
+  }
+  // painel de evolução: os 3 passos, com o que já tem (verde) e o que falta (vermelho)
+  // na ficha: uma linha curta (o bicho continua aparecendo); o passo a passo abre numa janela
+  function evoSummary() {
+    const p = G.evoPlan(a);
+    if (!p) return h('div', { class: 'evo-sum' }, h('b', {}, '⭐ Já é Adulto!'), h('span', { class: 'muted' }, ' Chegou na última forma.'));
+    const steps = [p.lvlOk, p.misOk, p.cristalOk]; const n = steps.filter(Boolean).length;
+    return h('div', { class: 'evo-sum' }, h('b', {}, '🧬 Evolução'), h('span', { class: 'evo-dots' }, ...steps.map((ok) => h('i', { class: ok ? 'ok' : '' }))), h('span', { class: 'muted' }, `${n}/3 passos`), h('div', { class: 'grow' }),
+      p.ok ? h('button', { class: 'btn gold small pointing', onclick: () => doEvolve() }, '🌟 Evoluir!') : h('button', { class: 'btn blue small', onclick: () => evoModal() }, '🧬 Ver o que falta'));
+  }
+  function evoModal() {
+    play('tap');
+    modal((box, close) => {
+      const paint = () => { box.innerHTML = ''; box.append(h('h2', {}, `🧬 Evoluir ${G.nomeDe(a)}`), evoBox(paint, close), h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Fechar'))); };
+      paint();
+    });
+  }
+  function evoBox(paint = draw, close = null) {
+    const s = SPECIES[a.sp]; const p = G.evoPlan(a);
+    if (!p) return h('div', { class: 'evo-box done' }, h('b', {}, '⭐ Já é Adulto!'), h('span', { class: 'muted' }, ' Chegou na última forma.'));
+    const nx = SPECIES[a.sp + 1]; const known = S().descobertos[a.sp + 1];
+    const chip = (r, ico) => h('span', { class: 'evo-it' + (r.ok ? ' ok' : '') , title: ITEMS[r.id]?.nome || '' }, ico || ITEMS[r.id].emoji, ` ${Math.min(r.tem, r.n)}/${r.n}`);
+    const step = (ok, n, title, ...rest) => h('div', { class: 'evo-step' + (ok ? ' ok' : '') }, h('span', { class: 'evo-ck' }, ok ? '✔' : String(n)), h('div', { class: 'evo-body' }, h('b', {}, title), ...rest));
+    const lvlPct = Math.min(100, (a.nivel / p.need) * 100);
+    return h('div', { class: 'evo-box' },
+      h('div', { class: 'evo-head' }, h('b', {}, `🧬 Evolução: ${s.estagio} → ${nx.estagio}`), h('span', { class: 'muted' }, ` vira ${known ? nx.nome : '???'}${nx.arch !== s.arch ? ' (muda de forma!)' : ''}`)),
+      step(p.lvlOk, 1, `Chegar ao nível ${p.need}`, h('div', { class: 'row' }, h('div', { class: 'bar grow' }, h('i', { style: `width:${lvlPct}%` })), h('span', { class: 'evo-n' + (p.lvlOk ? ' ok' : '') }, `Nv ${a.nivel}/${p.need}`)),
+        p.lvlOk ? null : h('small', { class: 'muted' }, '💕 carinho, 🍎 comida e trabalho na fazendinha dão experiência')),
+      step(p.misOk, 2, p.misOk ? 'Itens entregues' : 'Entregar estes itens', p.misOk ? null : h('div', { class: 'row wrap' }, ...p.rows.map((r) => chip(r)),
+        h('button', { class: 'btn green small', disabled: !p.lvlOk || !p.itensOk, title: !p.lvlOk ? `Libera no nível ${p.need}` : '', onclick: () => { const r = G.deliverEvo(a); if (r) { play('fanfare'); toast('🧬 Itens entregues!'); updateHud(); draw(); paint(); } } }, !p.lvlOk ? `🔒 Nv ${p.need}` : '📦 Entregar'))),
+      step(p.cristalOk, 3, `${GROW_ITEM.emoji} ${GROW_ITEM.nome}`, h('div', { class: 'row wrap' }, h('span', { class: 'evo-it' + (p.cristalOk ? ' ok' : '') }, `${GROW_ITEM.emoji} ${Math.min(p.cristal, p.cost)}/${p.cost}`),
+        p.cristalOk ? null : h('span', { class: 'muted' }, '· fazer na 🛠️ Bancada:'), ...(p.cristalOk ? [] : p.craftRows.map((r) => chip(r))),
+        p.cristalOk ? null : h('button', { class: 'btn blue small', disabled: !p.craftOk, title: p.bancada ? '' : 'Construa a Bancada de Trabalho', onclick: () => { if (G.craft(p.craftId)) { play('collect'); toast(`${GROW_ITEM.emoji} Cristal pronto!`); updateHud(); draw(); paint(); } } }, p.bancada ? '🛠️ Fazer' : '🔒 Precisa da Bancada')),
+        p.cristalOk ? null : h('small', { class: 'muted' }, 'Também ganha subindo de nível, nos Pedidos e nos resgates.')),
+      h('button', { class: 'btn gold evo-go' + (p.ok ? ' pointing' : ''), disabled: !p.ok, onclick: () => { close?.(); doEvolve(); } }, p.ok ? '🌟 Evoluir agora!' : `🌟 Evoluir (falta ${[!p.lvlOk && 'nível', !p.misOk && 'itens', !p.cristalOk && 'cristal'].filter(Boolean).join(', ')})`));
   }
   function doEvolve() {
     const old = SPECIES[a.sp].nome; const res = G.evolve(a); if (!res) return;
@@ -1432,7 +1615,9 @@ function optionsModal() {
     const s = S();
     const sfx = h('button', { class: 'btn ' + (s.som ? 'green' : 'ghost'), onclick: () => { s.som = !s.som; setSfx(s.som); G.save(); close(); optionsModal(); } }, s.som ? '🔊 Sons ligados' : '🔈 Sons desligados');
     const mus = h('button', { class: 'btn ' + (s.musica ? 'green' : 'ghost'), onclick: () => { s.musica = !s.musica; setMusic(s.musica); G.save(); close(); optionsModal(); } }, s.musica ? '🎵 Música ligada' : '🎵 Música desligada');
-    box.append(h('h2', {}, '⚙️ Ajustes'), h('div', { class: 'actions' }, sfx, mus),
+    const musics = h('div', { class: 'track-list' }, ...TRACKS.map((t, i) => h('button', { class: 'track' + ((s.trilha || 0) === i && s.musica ? ' on' : ''), onclick: () => { s.trilha = i; s.musica = true; setMusic(true); setTrack(i); G.save(); play('tap'); close(); optionsModal(); } }, h('span', { class: 'e' }, t.icone), h('b', {}, t.nome), h('small', {}, t.desc), (s.trilha || 0) === i && s.musica ? h('i', {}, '▶ tocando') : null)));
+    box.append(h('h2', {}, '⚙️ Ajustes'), h('div', { class: 'actions' }, sfx, mus), h('div', { class: 'sec-sub' }, '🎵 Música de fundo'), musics,
+      h('div', { class: 'sec-sub' }, '🧒 Jogar com'), h('div', { class: 'actions' }, h('button', { class: 'btn ghost small', onclick: () => { close(); playerModal(); } }, h('img', { src: meThumb(64), style: 'width:30px;height:30px;border-radius:50%' }), ' ', G.playsDirect() ? 'Sem ninguém (toque direto)' : G.playsAsPet() ? `Bicho: ${meName()}` : 'Meu personagem', ' · trocar')),
       h('div', { class: 'actions' }, swReg?.waiting ? h('button', { class: 'btn green', onclick: () => { close(); doUpdate(); } }, '🔄 Atualizar agora') : h('button', { class: 'btn ghost small', onclick: (e) => { const b = e.currentTarget; b.textContent = '⏳ Procurando…'; if (!swReg) { b.textContent = 'Atualizações só no jogo instalado'; return; } swReg.update().then(() => setTimeout(() => { if (swReg.waiting) { close(); showUpdate(); } else b.textContent = '✅ Você já tem a versão mais nova'; }, 1500)).catch(() => { b.textContent = 'Sem internet agora'; }); } }, '🔄 Procurar atualização')),
       h('p', { class: 'muted', style: 'margin-top:20px' }, 'Brilhinhos não tem propaganda nem compras. Tudo se ganha jogando!'),
       h('div', { class: 'actions' }, h('button', { class: 'btn ghost small', onclick: () => { close(); resetModal(); } }, '🗑️ Começar de novo'), h('button', { class: 'btn', onclick: close }, 'Fechar')));
@@ -1446,20 +1631,28 @@ function resetModal() {
 }
 
 // =========================== GUIA (tutorial) ===========================
+const guideSeen = {}; let guideTimer = 0;
+const guideTime = (t) => Math.min(11000, Math.max(4000, 2200 + t.length * 60));
 function updateGuide() {
   const s = S(); const gEl = $('#guide');
   document.querySelectorAll('#nav .pointing').forEach((b) => b.classList.remove('pointing'));
   let text = null, nav = null;
   const placed = s.amigos.some((a) => a.local);
   if (screen === 'boneco' && !s.boneco.criado) text = 'Monte o seu personagem do jeitinho que quiser! Depois é só tocar em Começar.';
-  else if (s.tutorial < 2) { if (screen !== 'ninho') { text = 'E aí! Eu sou o Raiozinho ⚡ Vamos forjar seu primeiro companheiro na Forja do Trovão?'; nav = 'ninho'; } else text = 'Coloque 3 itens na bigorna (experimente misturar 🍀 🐚 🔥) e toque em Forjar!'; }
-  else if (s.tutorial === 2 && !placed) { if (screen !== 'fazenda' && screen !== 'ninho') { text = 'Mande seu companheiro para a Fazendinha! 🏡'; nav = 'fazenda'; } else if (screen === 'fazenda') text = 'Toque em ➕ Bicho para colocar seu companheiro aqui!'; }
-  else if (s.tutorial <= 3 && placed) { if (screen === 'fazenda') text = 'Toque no chão para andar! Toque numa árvore 🌳, pedra ⛰️ ou canteiro para trabalhar. Seu bicho explora sozinho: quando aparecerem bolhas, toque em 🎒 Pegar tudo! Toque nele para mandar cortar, minerar, plantar... depois ele volta a explorar.'; else { text = 'Vá até a Fazendinha colher itens! 🧺'; nav = 'fazenda'; } }
+  else if (s.tutorial < 2) { if (screen !== 'ninho') { text = 'E aí! Eu sou o Raiozinho ⚡ Vamos forjar seu primeiro companheiro na Forja do Trovão?'; nav = 'ninho'; } else text = 'Escolha o tipo de bicho e coloque 3 itens dele na bigorna (experimente 🍀 🍀 🍀) e toque em Forjar!'; }
+  else if (s.tutorial === 2 && !placed) { if (screen !== 'fazenda' && screen !== 'ninho') { text = 'Mande seu companheiro para a Fazendinha! 🏡'; nav = 'fazenda'; } else if (screen === 'fazenda') text = 'Toque em 🐾 Bichos e depois em ➕ Colocar bicho!'; }
+  else if (s.tutorial <= 3 && placed) { if (screen === 'fazenda') text = (G.playsDirect() ? 'Toque numa árvore 🌳, pedra ⛰️ ou canteiro para trabalhar.' : 'Toque no chão para andar! Toque numa árvore 🌳, pedra ⛰️ ou canteiro para trabalhar.') + ' Seu bicho explora sozinho: quando aparecerem bolhas, toque em 🎒 Pegar tudo! Toque nele para mandar cortar, minerar, plantar... depois ele volta a explorar.'; else { text = 'Vá até a Fazendinha colher itens! 🧺'; nav = 'fazenda'; } }
   else if (s.tutorial === 4 && !s.regioes.floresta.salvo) { if (screen === 'fazenda') text = 'A Vovó Margarida precisa de ajuda! Junte 3 Trevos e toque nela'; else { text = 'A Vovó Margarida está pedindo socorro na Floresta Viva!'; nav = 'fazenda'; } }
   else if (s.tutorial === 5) { text = 'Você é um herói! Agora veja os 📜 Pedidos, descubra receitas no 📖 Códice e conserte as pontes 🌉 no Mapa!'; setTimeout(() => { if (S().tutorial === 5) { S().tutorial = 6; G.save(); updateGuide(); } }, 9000); }
   if (modalOpen) text = null;
+  // a dica fica o tempo de ler (mais longa, mais tempo) e some; a mesma dica só volta depois de 2 minutos
+  const now = Date.now(); if (text && guideSeen[text] && now - guideSeen[text] > guideTime(text) && now - guideSeen[text] < 120000) text = null;
   document.body.classList.toggle('guiding', !!text);
+  clearTimeout(guideTimer);
   if (!text) { gEl.hidden = true; return; }
+  if (!guideSeen[text] || now - guideSeen[text] >= 120000) guideSeen[text] = now;
+  guideTimer = setTimeout(updateGuide, Math.max(300, guideTime(text) - (now - guideSeen[text]) + 50));
+  gEl.onclick = () => { guideSeen[text] = Date.now() - guideTime(text) - 10; updateGuide(); };
   gEl.hidden = false; $('p', gEl).textContent = text; $('img', gEl).src = thumb(GUIDE_SPECIES, { size: 128 });
   if (nav) $(`#nav [data-go=${nav}]`).classList.add('pointing');
 }
@@ -1478,7 +1671,7 @@ function start() {
   $('#hud-gift').onclick = () => { dailyModal(); };
   $('#hud-level').onclick = () => { play('tap'); levelModal(); };
   // o áudio só pode começar depois do primeiro toque
-  const first = () => { unlockAudio(); setMusic(S().musica); window.removeEventListener('pointerdown', first); };
+  const first = () => { unlockAudio(); setTrack(S().trilha || 0); setMusic(S().musica); window.removeEventListener('pointerdown', first); };
   window.addEventListener('pointerdown', first);
   setInterval(() => {
     const changed = G.tick();
@@ -1487,7 +1680,7 @@ function start() {
   }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) G.tick(); else G.save(); });
   $('#hud-me').onclick = () => { play('tap'); if (screen !== 'boneco') go('boneco', { back: screen === 'perfil' ? 'amigos' : screen }); };
-  go(!S().boneco.criado ? 'boneco' : S().amigos.length ? 'mapa' : 'ninho');
+  go(S().amigos.length ? 'mapa' : 'ninho'); // o personagem agora é opcional (fica em ⚙️ Ajustes → Jogar com)
   setTimeout(() => $('#splash').classList.add('hide'), 300); setTimeout(() => $('#splash').remove(), 1000);
   flushNotices();
   if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.hostname.match(/^(localhost|127\.)/)) setupUpdates();

@@ -51,20 +51,34 @@ export const SFX = {
 export function play(name, ...a) { if (!sfxOn) return; try { SFX[name]?.(...a); } catch {} }
 export function setSfx(v) { sfxOn = v; }
 
-// caixinha de música: uma melodia pentatônica calma que se repete
-const MELODY = [72, 76, 79, 81, 79, 76, 74, 76, 72, 74, 76, 79, 76, 74, 72, 67];
-const BASS = [48, 48, 55, 55, 52, 52, 55, 55];
+// três músicas de fundo (feitas na hora, sem arquivos); a escolhida fica salva
+export const TRACKS = [
+  { id: 'caixinha', nome: 'Caixinha de música', icone: '🎐', desc: 'Calminha, para explorar' },
+  { id: 'fazenda', nome: 'Festa na fazenda', icone: '🪕', desc: 'Alegre e saltitante' },
+  { id: 'estrelas', nome: 'Noite estrelada', icone: '🌙', desc: 'Suave, para relaxar' },
+];
+let track = 0;
+const SONGS = [
+  { beat: 0.42, mel: [72, 76, 79, 81, 79, 76, 74, 76, 72, 74, 76, 79, 76, 74, 72, 67], bass: [48, 48, 55, 55, 52, 52, 55, 55], melType: 'sine', bassType: 'triangle', len: 1.6 },
+  { beat: 0.26, mel: [67, 72, 76, 72, 74, 77, 81, 77, 76, 72, 79, 76, 74, 71, 72, null, 69, 72, 77, 72, 76, 79, 84, 79, 81, 77, 74, 77, 76, 74, 72, null], bass: [48, 55, 52, 55, 50, 57, 53, 57, 48, 55, 52, 55, 43, 50, 47, 50], melType: 'triangle', bassType: 'square', len: 0.8, bassVol: 0.14, chime: true },
+  { beat: 0.62, mel: [76, null, 79, 77, 76, null, 72, 74, 71, null, 74, 72, 69, null, 67, null], bass: [45, 52, 41, 48, 43, 50, 40, 47], melType: 'sine', bassType: 'sine', len: 2.4, pad: [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]] },
+];
 export function setMusic(v) {
   musicOn = v;
   if (!v) { clearTimeout(musicTimer); return; }
   startMusic();
 }
+export function setTrack(i) { track = Math.max(0, Math.min(SONGS.length - 1, i | 0)); if (musicOn) { clearTimeout(musicTimer); try { musicGain.gain.setTargetAtTime(0.0001, ac().currentTime, 0.05); setTimeout(() => { musicGain.gain.setTargetAtTime(0.12, ac().currentTime, 0.2); startMusic(); }, 220); } catch { startMusic(); } } }
+export const currentTrack = () => track;
 function startMusic() {
   if (!musicOn) return;
   clearTimeout(musicTimer);
-  const c = ac(); const beat = 0.42; const t0 = c.currentTime + 0.1;
-  MELODY.forEach((n, i) => { if (Math.random() < 0.9) tone(N(n), t0 + i * beat, beat * 1.6, { type: 'sine', vol: 0.5, out: musicGain }); });
-  BASS.forEach((n, i) => tone(N(n), t0 + i * beat * 2, beat * 2.2, { type: 'triangle', vol: 0.35, out: musicGain }));
-  musicTimer = setTimeout(startMusic, MELODY.length * beat * 1000 + 1600);
+  const c = ac(); const S = SONGS[track]; const beat = S.beat; const t0 = c.currentTime + 0.1;
+  S.mel.forEach((n, i) => { if (n != null && Math.random() < 0.95) tone(N(n), t0 + i * beat, beat * S.len, { type: S.melType, vol: 0.5, out: musicGain }); });
+  const bstep = (S.mel.length * beat) / S.bass.length;
+  S.bass.forEach((n, i) => tone(N(n), t0 + i * bstep, bstep * 1.05, { type: S.bassType, vol: S.bassVol ?? 0.35, out: musicGain }));
+  if (S.chime) for (let i = 0; i < S.mel.length; i += 4) tone(N(96), t0 + i * beat + beat * 2, 0.15, { type: 'sine', vol: 0.12, out: musicGain });
+  if (S.pad) { const pl = (S.mel.length * beat) / S.pad.length; S.pad.forEach((ch, i) => ch.forEach((n) => tone(N(n), t0 + i * pl, pl * 1.1, { type: 'sine', vol: 0.12, out: musicGain }))); }
+  musicTimer = setTimeout(startMusic, S.mel.length * beat * 1000 + (track === 1 ? 300 : 1600));
 }
 export function unlockAudio() { ac(); }

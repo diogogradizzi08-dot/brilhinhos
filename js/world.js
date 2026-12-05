@@ -33,6 +33,18 @@ export function zonePond(rid, k) {
   pondCache.set(ck, out); return out;
 }
 export const pondsOf = (rid, zonas) => zonas.map((k) => zonePond(rid, k)).filter(Boolean);
+// cada ambiente tem os seus recursos: na praia do lago, coqueiro, monte de areia, baú e barco;
+// no cânion, cacto e fóssil; no gelo, bloco de gelo; no cosmo, meteorito e cogumelo...
+const RES_VAR = {
+  agua: { arvore: ['coqueiro'], rocha: ['areia', 'areia', 'bau'], arbusto: ['barco', 'arbusto', 'arbusto'] },
+  pedra: { arvore: ['cacto'], rocha: ['rocha', 'fossil'] },
+  gelo: { rocha: ['bloco_gelo', 'rocha'] },
+  eletrico: { rocha: ['cristal', 'rocha'] },
+  cosmo: { rocha: ['meteoro', 'cristal'], arbusto: ['cogumelo'] },
+  fogo: { arbusto: ['pimenteira'] },
+  vento: { arbusto: ['dente_leao'] },
+};
+export function resVariant(el, tipo, id) { const l = RES_VAR[el]?.[tipo]; return l ? l[hashStr(String(id)) % l.length] : tipo; }
 const zoneCache = new Map();
 export function zoneResources(rid, el, k) {
   const ck = rid + '|' + k; if (zoneCache.has(ck)) return zoneCache.get(ck);

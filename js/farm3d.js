@@ -7,7 +7,7 @@ import * as THREE from './vendor/three.module.js';
 import { buildCreature, itemSprite, itemTexture, sparkleTexture, GEO, SHAPES, mat, shade, Builder, taperTube } from './creature3d.js';
 import { lights, makeSparkles, burst, stepBursts, boltMesh, groundTex, canvasTex, resourceTree, rock, biomeProp, makeTrap, mulberry } from './stage3d.js';
 import { buildKid } from './kid3d.js';
-import { ZONE, HALF, ALL_ZONES, zoneCenter, parseKey, zoneAt, zoneProps, clampOpen, insideOpen, SPAWN, NPC_SPOT, inGrid, zoneRng, zonePond } from './world.js';
+import { ZONE, HALF, ALL_ZONES, zoneCenter, parseKey, zoneAt, zoneProps, clampOpen, insideOpen, SPAWN, NPC_SPOT, inGrid, zoneRng, zonePond, resVariant } from './world.js';
 import { BUILDINGS, CROPS } from './data.js';
 import { WIND, foliageGeo, pineGeo, rockGeo, trunkGeo, bladeGeo, vcMat, windy, barkTex, woodTex, roofTex, stoneTex, soilTex, contactShadow, skyDome, groundVariation, strawTex, staveTex, sandPaths, lagoon, pond } from './nature3d.js';
 
@@ -154,7 +154,8 @@ export function farmScene(region, opts) {
   // ---------- caminhos de areia e a lagoa turquesa ao norte ----------
   sandPaths(world, el, [...zonas], ZONE, zoneCenter, parseKey);
   const LAGOON_Z = -E - 4.5; lagoon(world, el, LAGOON_Z, fogC);
-  const ponds = []; for (const k of ALL_ZONES) { const pd = zonePond(region.id, k); if (pd) { pond(world, el, pd, isOpen(k), fogC); if (isOpen(k)) ponds.push(pd); } }
+  const ponds = [], pondObjs = []; for (const k of ALL_ZONES) { const pd = zonePond(region.id, k); if (pd) { const pg = pond(world, el, pd, isOpen(k), fogC); if (isOpen(k)) { ponds.push(pd); pg.userData = { tipo: 'lagoa', key: k, x: pd.x, z: pd.z, r: pd.r }; pondObjs.push(pg); } } }
+  let bobber = null;
   // ---------- o mundo além: morros e florestas distantes (instanciados, leves) ----------
   {
     const leaf0 = { planta: '#62c03e', agua: '#4fb86a', vento: '#8cc47a', gelo: '#4f9a8a', cosmo: '#7a5acc', eletrico: '#c9a92a', fogo: '#6a3a1a', pedra: '#8a8a4a' }[el] || '#4f9d3a';
@@ -265,12 +266,13 @@ export function farmScene(region, opts) {
     if (!opts.resgate.salvo) trap = makeTrap(b, world, r.armadilha, npcPos, npc);
   }
   // ---------- o personagem ----------
-  const kid = buildKid(opts.kid); const sp0 = opts.spawn || SPAWN; kid.position.set(sp0[0], 0, sp0[1]); kid.rotation.y = Math.PI * 0.1; world.add(kid);
+  const ghost0 = !!opts.noAvatar; // sem personagem: os toques agem direto no lugar, sem ninguém andando
+  const kid = ghost0 ? ghostAvatar() : opts.avatar ? petAvatar(opts.avatar) : buildKid(opts.kid); const sp0 = opts.spawn || SPAWN; kid.position.set(sp0[0], 0, sp0[1]); kid.rotation.y = Math.PI * 0.1; world.add(kid);
   const K = { goal: null, follow: null, stopAt: 0, onArrive: null, onFail: null, stuck: 0, last: V(0, 0, 0), speed: 0 };
   // ---------- companheiros ----------
   const walkers = [];
   for (const it of opts.amigos) {
-    const c = buildCreature({ sp: it.spId }, { shiny: it.shiny }); const sc = petScale(c, it.arch, it.stage); c.scale.multiplyScalar(sc); c.userData.height *= sc;
+    const c = buildCreature({ sp: it.spId }, { shiny: it.shiny, roupa: it.roupa }); const sc = petScale(c, it.arch, it.stage); c.scale.multiplyScalar(sc); c.userData.height *= sc;
     const [px, pz] = clampOpen(opts.zonas, (rnd() - 0.5) * 7, (rnd() - 0.5) * 7, 0.8); c.position.set(px, 0, pz);
     world.add(c);
     const w = { c, uid: it.uid, target: new THREE.Vector3(px, 0, pz), wait: rnd() * 2, bubbles: [], job: null, hitT: 0, r: 0.25 + 0.3 * sc * (it.stage + 1) * 0.4, happyT: 0 };
@@ -327,7 +329,7 @@ export function farmScene(region, opts) {
   }
   let editG = null, editOn = false;
   let tilt = 0.46, tiltGoal = null, rotGoal = null, recentering = false; const panOff = V(0, 0, 0);
-  let bursts = [], camAng = 0.5, zoom = 1, boltT = 3, fornoOn = false, camT = V(sp0[0], 0, sp0[1]);
+  let bursts = [], camAng = 0.5, zoom = 1, boltT = 3, fornoOn = false, camT = V(sp0[0], 0, sp0[1]); const anchor = V(sp0[0], 0, sp0[1]);
   const revealKey = opts.reveal; let revealT = revealKey ? 0 : 2;
   const revealObjs = [];
   if (revealKey) { // o lote que acabou de abrir: tudo nasce crescendo
@@ -361,6 +363,7 @@ export function farmScene(region, opts) {
     get kidPos() { return kid.position; },
     walkTo(x, z, o = {}) {
       const [gx, gz] = clampOpen(opts.zonas, x, z, 0.3);
+      if (ghost0) { kid.position.set(x, 0, z); const cb = o.onArrive; if (cb) setTimeout(cb, 0); return; }
       recentering = true; K.goal = V(gx, 0, gz); K.follow = o.follow || null; K.stopAt = o.stopAt || 0; K.onArrive = o.onArrive || null; K.onFail = o.onFail || null; K.stuck = 0; K.face = o.face ? V(o.face[0], 0, o.face[1]) : null;
       kid.userData.ctrl.stop();
       if (o.marker !== false) { marker.visible = true; marker.position.set(gx, 0, gz); markerT = 0; }
@@ -446,6 +449,13 @@ export function farmScene(region, opts) {
     themePos(id) { return themeFx?.picks.get(id)?.position || null; },
     setNeeds(fome, sede) { for (const w of walkers) { const want = fome ? '🥕' : sede ? '💧' : null; if (w.need?.userData.e !== want) { if (w.need) w.c.remove(w.need); w.need = null; if (want) { const k = w.c.scale.x; const sp = itemSprite(want, 0.38 / k, '#ff8a5a'); sp.userData.e = want; sp.position.set(0.45 / k, (w.c.userData.height + 0.1) / k, 0); w.c.add(sp); w.need = sp; } } } },
     setForno(on) { fornoOn = on; },
+    // a boia da pescaria: 'espera' balança, 'fisgou' afunda e espirra
+    setBobber(x, z, state) {
+      if (!state) { if (bobber) world.remove(bobber.g); bobber = null; return; }
+      if (!bobber) { const g = new THREE.Group(); const r1 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#e8322a', roughness: 0.4 })); const r2 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })); const st = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16), new THREE.MeshStandardMaterial({ color: '#2b2f3a' })); st.position.y = 0.14; g.add(r1, r2, st); const ring = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.2, 28), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, depthWrite: false })); ring.rotation.x = -Math.PI / 2; g.add(ring); world.add(g); bobber = { g, ring, t: 0 }; }
+      bobber.g.position.set(x, 0.06, z); bobber.state = state; bobber.t = 0;
+      if (state === 'fisgou') bursts.push(...burst(scene, V(x, 0.2, z), ['#ffffff', '#9fe0ff'], 22, 2.2));
+    },
     // relógio de uma atividade: { x, y, z } fixo ou follow() que devolve a posição; ini/fim em ms (Date.now)
     setTimer(key, o) {
       let T = timers.get(key);
@@ -468,7 +478,7 @@ export function farmScene(region, opts) {
     // ---------- toque ----------
     pick(ray) {
       const lockHit = ray.intersectObjects(locks, false)[0]; if (lockHit) return { tipo: 'lote', key: lockHit.object.userData.lote, lock: true };
-      const targets = [...walkers.map((w) => w.c), ...sparkles, ...(themeFx ? [...themeFx.picks.values()] : []), ...(npc ? [npc] : []), kid, ...[...resObjs.values()].filter((o) => !o.locked).map((o) => o.g), ...[...obraObjs.values()].map((e) => e.g), ...locks];
+      const targets = [...walkers.map((w) => w.c), ...sparkles, ...(themeFx ? [...themeFx.picks.values()] : []), ...(npc ? [npc] : []), kid, ...[...resObjs.values()].filter((o) => !o.locked).map((o) => o.g), ...[...obraObjs.values()].map((e) => e.g), ...pondObjs, ...locks];
       const hits = ray.intersectObjects(targets, true);
       const shown = (o) => { for (let q = o; q && q !== world; q = q.parent) if (!q.visible) return false; return true; };
       for (const h of hits) {
@@ -484,6 +494,7 @@ export function farmScene(region, opts) {
         if (o.userData.tipo === 'recurso') { const r = resObjs.get(o.userData.id); return { tipo: 'recurso', id: o.userData.id, vivo: r.vivo, data: r.data, obj: o }; }
         if (o.userData.tipo === 'obra') return { tipo: 'obra', uid: o.userData.uid, obra: o.userData.obra, obj: o };
         if (o.userData.tipo === 'epoca') return { tipo: 'epoca', id: o.userData.id, obj: o };
+        if (o.userData.tipo === 'lagoa') { const u = o.userData; return { tipo: 'lagoa', key: u.key, x: u.x, z: u.z, r: u.r, obj: o }; }
       }
       // chão
       const p = new THREE.Vector3(); if (!ray.ray.intersectPlane(new THREE.Plane(V(0, 1, 0), 0), p)) return null;
@@ -502,8 +513,8 @@ export function farmScene(region, opts) {
       const k = 12.5 * zoom * (api.portrait ? 1.3 : 1) * 0.0022 * (1 + (1 - tilt) * 0.6);
       const fx = -Math.sin(camAng), fz = -Math.cos(camAng); const rx = Math.cos(camAng), rz = -Math.sin(camAng);
       panOff.x += (-dx * rx + dy * fx) * k; panOff.z += (-dx * rz + dy * fz) * k; recentering = false;
-      const lim = ZONE * (HALF + 0.9); const tx = kid.position.x + panOff.x, tz = kid.position.z + panOff.z;
-      panOff.x = Math.max(-lim, Math.min(lim, tx)) - kid.position.x; panOff.z = Math.max(-lim, Math.min(lim, tz)) - kid.position.z;
+      const lim = ZONE * (HALF + 0.9); const base = ghost0 ? anchor : kid.position; const tx = base.x + panOff.x, tz = base.z + panOff.z;
+      panOff.x = Math.max(-lim, Math.min(lim, tx)) - base.x; panOff.z = Math.max(-lim, Math.min(lim, tz)) - base.z;
     },
     recenter() { recentering = true; },
     zoomBy(k) { zoom = Math.min(1.7, Math.max(0.55, zoom * k)); },
@@ -538,11 +549,11 @@ export function farmScene(region, opts) {
       if (recentering) { panOff.multiplyScalar(Math.max(0, 1 - dt * 5)); if (panOff.length() < 0.05) { panOff.set(0, 0, 0); recentering = false; } }
       if (tiltGoal != null) { tilt += (tiltGoal - tilt) * Math.min(1, dt * 5); if (Math.abs(tiltGoal - tilt) < 0.005) { tilt = tiltGoal; tiltGoal = null; } }
       if (rotGoal != null) { camAng += (rotGoal - camAng) * Math.min(1, dt * 6); if (Math.abs(rotGoal - camAng) < 0.002) { camAng = rotGoal; rotGoal = null; } }
-      camT.lerp(kid.position.clone().add(panOff), Math.min(1, dt * 4)); sky.update(dt, camT);
+      camT.lerp((ghost0 ? anchor : kid.position).clone().add(panOff), Math.min(1, dt * 4)); sky.update(dt, camT);
       const dist = 14.8 * (api.portrait ? 1.3 : 1) * zoom; const phi = 0.55 + tilt * 0.98; // ângulo de cima para baixo
       camera.position.set(camT.x + Math.sin(camAng) * Math.cos(phi) * dist, Math.sin(phi) * dist, camT.z + Math.cos(camAng) * Math.cos(phi) * dist); camera.lookAt(camT.x, 0.5, camT.z);
       // árvores entre a câmera e o personagem ficam transparentes (para nunca esconder a criança)
-      for (const o of trees) { const d2 = segDist(camera.position, kid.position, o.g.position); const hide = (d2 < 2.3 && camera.position.distanceTo(o.g.position) < camera.position.distanceTo(kid.position)) || (tilt > 0.68 && Math.hypot(o.g.position.x - camT.x, o.g.position.z - camT.z) < 11); o.fade += ((hide ? 0.25 : 1) - o.fade) * Math.min(1, dt * 6); setFade(o, o.fade); }
+      for (const o of trees) { const d2 = ghost0 ? 99 : segDist(camera.position, kid.position, o.g.position); const hide = (d2 < 2.3 && camera.position.distanceTo(o.g.position) < camera.position.distanceTo(kid.position)) || (tilt > 0.68 && Math.hypot(o.g.position.x - camT.x, o.g.position.z - camT.z) < 11); o.fade += ((hide ? 0.25 : 1) - o.fade) * Math.min(1, dt * 6); setFade(o, o.fade); }
       sun.position.set(camT.x + 8, 20, camT.z + 10); sun.target.position.copy(camT); sun.target.updateMatrixWorld();
       // ---------- recursos ----------
       for (const o of resObjs.values()) {
@@ -600,6 +611,7 @@ export function farmScene(region, opts) {
       if (revealT < 2) { revealT += dt; for (const r of revealObjs) { const k = Math.min(1, Math.max(0, (revealT - r.d) / 0.6)); const s = k < 0.7 ? k / 0.7 * 1.15 : 1.15 - (k - 0.7) / 0.3 * 0.15; r.o.scale.copy(r.s).multiplyScalar(Math.max(0.001, s)); } }
       amb.update(dt, 0.6); themeFx?.update(t, dt, camT); stepBursts(scene, bursts, dt);
       ghost && (ghost.ring.scale.setScalar(1 + Math.sin(t * 6) * 0.04));
+      if (bobber) { bobber.t += dt; const bite = bobber.state === 'fisgou'; bobber.g.children[0].parent.position.y = 0.06 + (bite ? -0.06 + Math.sin(t * 22) * 0.04 : Math.sin(t * 3) * 0.025); const k = (bobber.t * 0.8) % 1; bobber.ring.scale.setScalar(1 + k * (bite ? 4 : 2)); bobber.ring.material.opacity = (1 - k) * 0.6; }
       // relógios
       const nowMs = Date.now();
       for (const [key, T] of timers) {
@@ -615,11 +627,160 @@ export function farmScene(region, opts) {
   return api;
 }
 
+// ---------- sem personagem: um "ator" invisível que só marca o tempo das ações ----------
+function ghostAvatar() {
+  const g = new THREE.Group(); g.visible = false; let act = null;
+  const ctrl = {
+    get busy() { return !!act; }, get toolTip() { return g.position.clone().setY(0.9); },
+    setMove() {}, happy() {},
+    stop() { if (act) { const e = act.onEnd; act = null; e?.(); } },
+    act(tipo, dur, onHit, onEnd) { act = { t: 0, dur: Math.min(dur, 1.6), onHit, onEnd, hit: false }; },
+    update(t, dt) { if (!act) return; act.t += dt; if (!act.hit && act.t >= act.dur * 0.5) { act.hit = true; act.onHit?.(); } if (act.t >= act.dur) { const e = act.onEnd; act = null; e?.(); } },
+  };
+  g.userData = { ctrl, height: 1, kid: true, ghost: true };
+  return g;
+}
+// ---------- jogar com um bicho: ele anda e "trabalha" no lugar do personagem ----------
+function petAvatar(o) {
+  const c = buildCreature({ sp: o.sp }, { shiny: o.shiny, roupa: o.roupa });
+  const k = Math.min(1.35, Math.max(0.8, 0.95 / Math.max(0.4, c.userData.height))); c.scale.multiplyScalar(k);
+  const cc = c.userData.ctrl; const height = c.userData.height * k; let act = null;
+  const WORK = ['cortar', 'minerar', 'catar', 'plantar', 'regar', 'colher', 'construir', 'pegar'];
+  const ctrl = {
+    get busy() { return !!act; }, toolTip: null,
+    setMove(v) { cc.setWalking(v > 0.2 ? 1 : 0); },
+    stop() { if (act) { const e = act.onEnd; act = null; e?.(); } },
+    act(tipo, dur, onHit, onEnd) { act = { tipo, t: 0, dur, onHit, onEnd, hit: false, j: 0 }; cc.setWalking(0); if (!WORK.includes(tipo)) cc.happy(); },
+    happy() { cc.happy(); },
+    update(t, dt) {
+      if (act) {
+        act.t += dt;
+        if (WORK.includes(act.tipo)) { act.j -= dt; if (act.j <= 0) { act.j = 0.55; cc.jump(); } } // trabalha pulando, como os bichos
+        if (!act.hit && act.t >= act.dur * 0.5) { act.hit = true; act.onHit?.(); }
+        if (act.t >= act.dur) { const e = act.onEnd; act = null; e?.(); }
+      }
+      cc.update(t, dt);
+    },
+  };
+  c.userData = { ...c.userData, ctrl, height, kid: true };
+  return c;
+}
+// ---------- os recursos próprios de cada ambiente ----------
+const beach = (b, root, rad) => { const m = b.m(root, GEO.sph, mat('#ecd39a', { rough: 1 }), [0, 0.0, 0], [rad, 0.03, rad * 0.9]); m.castShadow = false; m.receiveShadow = true; };
+const SPECIAL_RES = {
+  coqueiro(b, root, r, el, part, rr) {
+    beach(b, root, part === 'full' ? 1.15 : 0.6); // coqueiro: tronco curvo com anéis, folhas compridas caídas e cocos
+    if (part !== 'full') { for (let i = 0; i < 4; i++) b.m(root, GEO.sph, mat('#4fae3a'), [Math.cos(i * 1.6) * 0.1, 0.08, Math.sin(i * 1.6) * 0.1], [0.04, 0.02, 0.16], [0, i * 1.6, 0.4]); return; }
+    const S = 1.25 * r.s; const g = b.g(root); g.scale.setScalar(S); const lean = (rr() - 0.5) * 0.5;
+    const pts = [V(0, 0, 0), V(lean * 0.3, 0.8, 0), V(lean * 0.7, 1.6, 0.05), V(lean, 2.3, 0.1)];
+    b.m(g, taperTube(pts, 0.14, 0.09, 20), mat('#a8784a', { rough: 0.9 }));
+    for (let i = 1; i < 7; i++) { const p = new THREE.CatmullRomCurve3(pts).getPointAt(i / 7); b.m(g, GEO.ring, mat('#7a5232', { rough: 0.9 }), [p.x, p.y, p.z], [0.13 - i * 0.006, 0.13 - i * 0.006, 2], [Math.PI / 2, 0, 0]).castShadow = false; }
+    const top = pts[3]; const lm = vcMat({ flat: false, rough: 0.7, wind: 0.05, windY: 1.8 });
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + rr() * 0.3; const f = b.g(g, top.toArray(), [0, -a, 0]); for (let k = 0; k < 5; k++) { const m = new THREE.Mesh(foliageGeo(k % 2 ? '#5cbc3a' : '#47a832', k % 4, 0.18), lm); m.position.set(0, -k * k * 0.035, 0.18 + k * 0.2); m.scale.set(0.16 - k * 0.018, 0.04, 0.16); m.castShadow = true; f.add(m); } }
+    for (let i = 0; i < 3; i++) b.m(g, GEO.sph, mat('#6a4a2a', { rough: 0.6 }), [top.x + Math.cos(i * 2.1) * 0.12, top.y - 0.12, top.z + Math.sin(i * 2.1) * 0.12], 0.09);
+    contactShadow(root, 1.0, 0.3);
+  },
+  areia(b, root, r, el, part, rr) { // monte de areia com conchinhas e uma pazinha
+    const sand = mat('#ecca86', { rough: 1 }); const k = part === 'full' ? 1 : 0.4;
+    b.m(root, GEO.sph, sand, [0, 0, 0], [0.75 * k * r.s, 0.42 * k * r.s, 0.7 * k * r.s]); b.m(root, GEO.sph, sand, [0.35 * k, 0, 0.25 * k], [0.35 * k, 0.22 * k, 0.32 * k]);
+    if (part !== 'full') return;
+    for (let i = 0; i < 4; i++) { const a = i * 1.7 + rr(); b.m(root, GEO.cone, mat(['#ffb8c8', '#fff4e0', '#ffd0a0'][i % 3], { rough: 0.4 }), [Math.cos(a) * 0.5, 0.25 - (i % 2) * 0.08, Math.sin(a) * 0.45], [0.06, 0.09, 0.06], [rr(), rr(), rr()]); }
+    const st = b.g(root, [-0.45, 0.12, 0.35]); for (let i = 0; i < 5; i++) b.m(st, GEO.sph, mat('#ff8a5a'), [Math.cos(i * 1.256) * 0.07, 0, Math.sin(i * 1.256) * 0.07], [0.06, 0.02, 0.025], [0, -i * 1.256, 0]);
+    const sh = b.g(root, [0.15, 0.3, -0.1], [0.3, 0, 0.4]); b.m(sh, GEO.cyl, mat('#c9a06a'), [0, 0.3, 0], [0.025, 0.5, 0.025]); b.m(sh, GEO.box, mat('#e2403a', { rough: 0.5 }), [0, 0, 0], [0.18, 0.2, 0.03]);
+    contactShadow(root, 0.85, 0.25);
+  },
+  bau(b, root, r, el, part, rr) { // baú do tesouro meio enterrado, com moedas brilhando
+    const sand = mat('#ecca86', { rough: 1 });
+    if (part !== 'full') { b.m(root, GEO.sph, sand, [0, 0, 0], [0.3, 0.1, 0.3]); return; }
+    b.m(root, GEO.sph, sand, [0, 0, 0], [0.85, 0.2, 0.75]);
+    const g = b.g(root, [0, 0.05, 0], [0, rr() * 0.6 - 0.3, 0]); const wood = mat('#8a5a2a', { rough: 0.8 }), gold = mat('#ffd34d', { metal: 0.7, rough: 0.25 });
+    b.m(g, GEO.box, wood, [0, 0.22, 0], [0.8, 0.42, 0.52]); for (const x of [-0.3, 0.3]) b.m(g, GEO.box, gold, [x, 0.22, 0], [0.06, 0.44, 0.54]);
+    const lid = b.g(g, [0, 0.43, -0.26], [-0.55, 0, 0]); b.m(lid, GEO.cyl, wood, [0, 0.0, 0.26], [0.26, 0.8, 0.26], [0, 0, Math.PI / 2]).scale.set(0.26, 0.8, 0.26); for (const x of [-0.3, 0.3]) b.m(lid, GEO.cyl, gold, [x, 0, 0.26], [0.27, 0.06, 0.27], [0, 0, Math.PI / 2]);
+    for (let i = 0; i < 9; i++) b.m(g, GEO.cyl, mat('#ffd34d', { metal: 0.8, rough: 0.2, glow: 0.5, emis: '#ffb000' }), [(rr() - 0.5) * 0.6, 0.44 + rr() * 0.06, (rr() - 0.5) * 0.3], [0.06, 0.015, 0.06], [rr(), 0, rr()]).castShadow = false;
+    b.m(g, GEO.box, gold, [0, 0.3, 0.27], [0.1, 0.12, 0.03]);
+    
+    contactShadow(root, 0.95, 0.25);
+  },
+  barco(b, root, r, el, part, rr) { // barquinho de remo encalhado na praia, com vela e remos
+    beach(b, root, part === 'full' ? 1.5 : 0.7);
+    if (part !== 'full') { for (let i = 0; i < 3; i++) b.m(root, GEO.box, mat('#a8743e'), [(i - 1) * 0.2, 0.03, rr() * 0.2], [0.08, 0.04, 0.5], [0, rr(), 0]); return; }
+    const g = b.g(root, [0, 0, 0], [0, 0, 0.12]); const wood = mat('#b07a42', { rough: 0.8 }), dk = mat('#7a5232', { rough: 0.8 });
+    const hull = b.m(g, GEO.sph, wood, [0, 0.32, 0], [0.55, 0.32, 1.05]); hull.scale.set(0.55, 0.32, 1.05);
+    b.m(g, GEO.sph, mat('#5a3a22', { rough: 0.9 }), [0, 0.42, 0], [0.47, 0.16, 0.92]);
+    b.m(g, GEO.ring, dk, [0, 0.5, 0], [0.55, 1.04, 4], [Math.PI / 2, 0, 0]);
+    for (const z of [-0.3, 0.3]) b.m(g, GEO.box, dk, [0, 0.5, z], [0.95, 0.05, 0.16]);
+    b.m(g, GEO.cyl, dk, [0, 1.05, 0.05], [0.04, 1.2, 0.04]);
+    const sail = new THREE.Shape(); sail.moveTo(0, 0); sail.lineTo(0, 0.9); sail.quadraticCurveTo(0.35, 0.4, 0.6, 0.02); sail.lineTo(0, 0);
+    const sm = new THREE.Mesh(new THREE.ShapeGeometry(sail), new THREE.MeshStandardMaterial({ color: '#fff6e8', side: THREE.DoubleSide, roughness: 0.8 })); sm.position.set(0, 0.55, 0.08); sm.rotation.y = Math.PI / 2; sm.castShadow = true; g.add(sm);
+    b.m(g, GEO.box, mat('#e2403a'), [0, 1.62, 0.12], [0.02, 0.12, 0.2]);
+    for (const sx of [1, -1]) b.m(g, GEO.cyl, dk, [sx * 0.62, 0.3, -0.1], [0.03, 1.0, 0.03], [0.4, 0, sx * 1.1]);
+    b.m(root, GEO.torus || GEO.ring, mat('#c9b48a'), [0.7, 0.05, 0.9], [0.3, 0.3, 4], [Math.PI / 2, 0, 0]); // corda da âncora
+    contactShadow(root, 1.1, 0.28);
+  },
+  cacto(b, root, r, el, part, rr) { // cacto do deserto com braços e florzinha
+    const cm = mat('#5aa04a', { rough: 0.6 }), sp = mat('#fff6d0');
+    if (part !== 'full') { b.limb(root, cm, V(0, 0, 0), V(0, 0.22, 0), 0.08); return; }
+    const S = r.s * 1.1; b.limb(root, cm, V(0, 0, 0), V(0, 1.6 * S, 0), 0.24 * S);
+    for (const sx of [1, -1]) { const hgt = (0.6 + rr() * 0.3) * S; b.limb(root, cm, V(0, hgt, 0), V(sx * 0.42 * S, hgt + 0.05, 0), 0.13 * S); b.limb(root, cm, V(sx * 0.42 * S, hgt, 0), V(sx * 0.42 * S, hgt + 0.55 * S, 0), 0.13 * S); }
+    for (let i = 0; i < 26; i++) { const a = i * 2.4, y = 0.2 + (i / 26) * 1.4 * S; b.m(root, GEO.sph, sp, [Math.cos(a) * 0.25 * S, y, Math.sin(a) * 0.25 * S], 0.018).castShadow = false; }
+    for (let i = 0; i < 5; i++) b.m(root, GEO.sph, mat('#ff7ab8'), [Math.cos(i * 1.26) * 0.07, 1.6 * S + 0.18 * S, Math.sin(i * 1.26) * 0.07], [0.07, 0.04, 0.07]);
+    contactShadow(root, 0.7, 0.3);
+  },
+  fossil(b, root, r, el, part, rr) { // rocha com ossinhos aparecendo
+    const rm = vcMat({ rough: 0.9 }); const big = new THREE.Mesh(rockGeo('#c89a6a', '#e0b47a', Math.floor(rr() * 4)), rm);
+    if (part !== 'full') { big.scale.setScalar(0.2); big.position.y = 0.08; root.add(big); return; }
+    big.position.y = 0.42 * r.s; big.scale.setScalar(0.85 * r.s); big.castShadow = true; root.add(big);
+    const bone = mat('#fff6e0', { rough: 0.6 });
+    for (let i = 0; i < 4; i++) { const y = 0.25 + i * 0.13; b.limb(root, bone, V(-0.32, y, 0.62), V(0.32, y + 0.04, 0.62), 0.035); for (const sx of [-1, 1]) b.m(root, GEO.sph, bone, [sx * 0.34, y + 0.02, 0.62], 0.05); }
+    b.limb(root, bone, V(0, 0.2, 0.66), V(0, 0.75, 0.6), 0.04);
+    contactShadow(root, 1.1, 0.35);
+  },
+  bloco_gelo(b, root, r, el, part, rr) { // blocos de gelo empilhados, transparentes e brilhando
+    const im = mat('#bfefff', { op: 0.82, rough: 0.05, glow: 0.25, emis: '#8fe8ff' }); const k = part === 'full' ? r.s : 0.3;
+    [[0, 0.35, 0, 0.7], [0.45, 0.22, 0.3, 0.45], [-0.35, 0.18, 0.35, 0.36], [0.1, 0.82, 0.05, 0.45]].forEach(([x, y, z, sz]) => { const m = b.m(root, GEO.box, im, [x * k, y * k, z * k], sz * k, [rr() * 0.4, rr() * 1.5, rr() * 0.3]); m.castShadow = true; });
+    if (part === 'full') contactShadow(root, 1, 0.25);
+  },
+  cristal(b, root, r, el, part, rr) { // grupo de cristais pontudos e brilhantes
+    const c = { eletrico: '#ffe23a', cosmo: '#c88cff' }[el] || '#7df9ff'; const cm = mat(c, { rough: 0.1, glow: 0.7, emis: c, op: 0.9 }); const k = part === 'full' ? r.s : 0.3;
+    b.m(root, GEO.sph, mat('#6a6478', { rough: 0.9 }), [0, 0.05 * k, 0], [0.6 * k, 0.15 * k, 0.55 * k]);
+    for (let i = 0; i < 7; i++) { const a = i * 0.9, d = i ? 0.28 : 0; const h = (i ? 0.5 + rr() * 0.4 : 1.1) * k; b.m(root, GEO.oct, cm, [Math.cos(a) * d * k, h * 0.5, Math.sin(a) * d * k], [0.14 * k, h * 0.7, 0.14 * k], [Math.cos(a) * 0.4 * (i ? 1 : 0), 0, Math.sin(a) * 0.4 * (i ? 1 : 0)]); }
+    if (part === 'full') { contactShadow(root, 0.8, 0.25); }
+  },
+  meteoro(b, root, r, el, part, rr) { // meteorito escuro com rachaduras brilhando
+    const rm = vcMat({ rough: 0.9 }); const big = new THREE.Mesh(rockGeo('#3a3448', null, Math.floor(rr() * 4)), rm);
+    if (part !== 'full') { big.scale.setScalar(0.2); big.position.y = 0.08; root.add(big); return; }
+    big.position.y = 0.4 * r.s; big.scale.setScalar(0.8 * r.s); big.castShadow = true; root.add(big);
+    const ga = 0.8 * r.s, gc = ga * 0.72, gy = 0.4 * r.s; const glowM = mat('#ffb04a', { glow: 2.2, emis: '#ff6a10' });
+    for (let i = 0; i < 9; i++) { const a = i * 2.4 + rr(), d = (0.15 + (i % 3) * 0.22) * ga; const y = gy + gc * Math.sqrt(Math.max(0, 1 - (d / ga) ** 2)) * 0.97; b.m(root, GEO.sph, glowM, [Math.cos(a) * d, y, Math.sin(a) * d], [0.16 * r.s, 0.025, 0.035 * r.s], [0, a, 0]).castShadow = false; }
+    
+    b.m(root, GEO.ring, mat('#2a2436', { rough: 1 }), [0, 0.03, 0], [1.1, 1.1, 6], [Math.PI / 2, 0, 0]); // cratera
+    contactShadow(root, 1.1, 0.35);
+  },
+  cogumelo(b, root, r, el, part, rr) { // cogumelos cósmicos com chapéu pintado e brilho
+    const k = part === 'full' ? 1 : 0.35;
+    [[0, 0, 0.7], [0.35, 0.2, 0.42], [-0.3, 0.25, 0.36]].forEach(([x, z, s0], i) => { const s1 = s0 * k; b.m(root, GEO.cyl, mat('#f2e8ff', { rough: 0.6 }), [x, s1 * 0.5, z], [s1 * 0.18, s1, s1 * 0.18]); b.m(root, GEO.dome, mat(i ? '#ff7ab8' : '#9a6aff', { rough: 0.4, glow: 0.35, emis: i ? '#ff7ab8' : '#9a6aff' }), [x, s1 * 0.95, z], [s1 * 0.55, s1 * 0.42, s1 * 0.55]); for (let d = 0; d < 5; d++) { const a = d * 1.26 + i; b.m(root, GEO.sph, mat('#ffffff', { glow: 0.6, emis: '#ffffff' }), [x + Math.cos(a) * s1 * 0.3, s1 * 1.2, z + Math.sin(a) * s1 * 0.3], s1 * 0.06).castShadow = false; } });
+    if (part === 'full') contactShadow(root, 0.8, 0.25);
+  },
+  pimenteira(b, root, r, el, part, rr) { // pé de pimenta com pimentinhas vermelhas
+    if (part !== 'full') { for (const sx of [1, -1]) b.m(root, SHAPES.leaf, mat('#4f9a34'), [0, 0.02, 0], 0.16, [0, sx, -sx * 0.7]); return; }
+    const fm = vcMat({ flat: false, rough: 0.78, wind: 0.05, windY: 0.25 });
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2; const m = new THREE.Mesh(foliageGeo(k % 2 ? '#3f8a2e' : '#4f9a34', k % 4, 0.2), fm); m.position.set(Math.cos(a) * 0.22, 0.3 + (k % 2) * 0.1, Math.sin(a) * 0.22); m.scale.setScalar(0.3); m.castShadow = true; root.add(m); }
+    for (let k = 0; k < 9; k++) { const a = k * 2.3, y = 0.25 + (k % 3) * 0.14; b.m(root, GEO.cone, mat(k % 3 ? '#e8322a' : '#ff8a1c', { rough: 0.3 }), [Math.cos(a) * 0.4, y, Math.sin(a) * 0.4], [0.04, 0.14, 0.04], [Math.PI, 0, (rr() - 0.5) * 0.6]); }
+    contactShadow(root, 0.7, 0.3);
+  },
+  dente_leao(b, root, r, el, part, rr) { // dentes-de-leão: bolinhas fofas que o vento leva
+    for (let i = 0; i < 6; i++) b.m(root, SHAPES.leaf, mat('#5cbc3a'), [0, 0.02, 0], 0.22, [Math.PI / 2 - 0.3, 0, i * 1.05]);
+    if (part !== 'full') return;
+    for (let i = 0; i < 5; i++) { const a = i * 1.26, d = 0.2 + rr() * 0.15; const h = 0.45 + rr() * 0.35; b.limb(root, mat('#6aae4a'), V(0, 0, 0), V(Math.cos(a) * d, h, Math.sin(a) * d), 0.015); b.m(root, GEO.sph, mat(i % 2 ? '#ffffff' : '#ffe066', { rough: 0.95, op: i % 2 ? 0.85 : 0 }), [Math.cos(a) * d, h + 0.08, Math.sin(a) * d], i % 2 ? 0.14 : 0.09); }
+    contactShadow(root, 0.6, 0.25);
+  },
+};
 // ---------- árvore, rocha ou arbusto (a peça inteira ou o brotinho que volta a crescer) ----------
 const LEAF = { planta: ['#5cc83a', '#86dc4a', '#4cbc36'], agua: ['#46c070', '#6ad486', '#3ab466'], vento: ['#8cd06a', '#acdc7a', '#78c05a'], gelo: ['#2f6a5a', '#3a7a6a'], cosmo: ['#8a5ad6', '#b07aff', '#6a4ab6'], eletrico: ['#e8c42a', '#f2d64a', '#c9a92a'], fogo: ['#a03a1a', '#c4561a', '#7a2a1a'], pedra: ['#8a9a4a', '#a0a85a'] };
 const BARK = { gelo: '#8a6a50', cosmo: '#5a4a78', eletrico: '#6a6070', fogo: '#4a3434', pedra: '#9a7450' };
 function buildResource(b, root, r, el, berry, part) {
   const rr = mulberry(Math.round(r.x * 100 + r.z * 7) + 3);
+  const vv = resVariant(el, r.tipo, r.id); if (SPECIAL_RES[vv]) return SPECIAL_RES[vv](b, root, r, el, part, rr);
   if (r.tipo === 'arvore') {
     if (part !== 'full') { b.m(root, GEO.cyl, mat('#6a4a32'), [0, 0.15, 0], [0.03, 0.3, 0.03]); for (const sx of [1, -1]) b.m(root, SHAPES.leaf, mat('#6fbf3a'), [0, 0.28, 0], 0.18, [0, 0, -sx * 0.8]); const st = new THREE.Mesh(trunkGeo(0.22, 0.16), new THREE.MeshStandardMaterial({ map: barkTex(BARK[el] || '#9a6a42'), roughness: 0.95 })); st.position.set(0.25, 0, 0.1); st.castShadow = true; root.add(st); b.m(root, GEO.cyl, mat('#d9b98a', { rough: 0.8 }), [0.25, 0.225, 0.1], [0.15, 0.01, 0.15]); return; }
     const g = b.g(root); const S = 1.5 * r.s; g.scale.setScalar(S);

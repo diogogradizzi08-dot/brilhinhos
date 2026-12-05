@@ -222,27 +222,20 @@ export function buildCreature(spec, opts = {}) {
     if (!famObj.cores) c1 = shade(c1, ((fi * 7) % 6 - 2.5) * 0.022, (rnd() - 0.5) * 0.15, (fi % 3 - 1) * 0.07);
     if (opts.shiny) { c1 = shade(c1, 0.45, 0.1, 0.05); c2 = shade(c2, 0.4, 0, 0); glow = shade(glow, 0.3, 0, 0); }
   }
-  const plan = PLAN[arch] || 'quad';
-  const elSkin = el === 'pedra' && ['golem', 'tartaruga', 'rinoceronte', 'besouro', 'lagarto'].includes(arch) ? 'pedra'
-    : el === 'fogo' && ['lagarto', 'dino', 'rinoceronte', 'javali'].includes(arch) ? 'lava'
-    : el === 'gelo' && ['golem', 'aguaviva'].includes(arch) ? 'gelo' : null;
-  const baseSkin = elSkin || (plan === 'quad' ? QUAD[arch].skin : { sapo: 'pele', pinguim: 'pena', macaco: 'pelo', golem: 'pedra', dino: 'escama', ave: 'pena', morcego: 'pelo', peixe: 'escama', arraia: 'pele', serpente: 'escama', enguia: 'pele', besouro: 'quitina', mariposa: 'pelo', aguaviva: 'gel', coruja: 'pena', tubarao: 'couro', escorpiao: 'quitina', polvo: 'pele' }[arch]);
-  const pat = ['listras', 'manchas', 'nada'][Math.floor(rnd() * 3)];
-  const over = el === 'eletrico' || el === 'cosmo' || el === 'gelo' || el === 'planta' ? el : null;
-  const glossy = baseSkin === 'quitina' || baseSkin === 'gel' || baseSkin === 'gelo';
-  const skinM = mat(c1, { kind: baseSkin, c2, over, pat: spec.npc ? 'nada' : pat, seed, rough: glossy ? 0.3 : baseSkin === 'escama' ? 0.55 : 0.85, metal: baseSkin === 'quitina' ? 0.25 : 0, op: baseSkin === 'gel' ? 0.82 : 0 });
-  const secM = mat(c2, { rough: 0.8 });
-  const darkM = mat(shade(c1, 0, -0.05, -0.25), { rough: 0.7 });
+  // o animal de verdade por trás do arquétipo (gato, tigre, panda, golfinho...) e as cores dele
+  const kind = spec.npc ? spec.npc.arch : kindOf(arch, famObj?.id ?? 0, el);
+  const [k1, k2, k3] = cuteColors({ el, shiny: opts.shiny }, kind, famObj, spec.npc);
+  const furM = mat(k1, { rough: 0.78 }), bellyM = mat(k2, { rough: 0.82 }), darkM = mat(k3, { rough: 0.72 });
   const hornM = mat(el === 'gelo' ? '#e6fbff' : el === 'pedra' ? glow : el === 'eletrico' ? '#fff27a' : el === 'cosmo' ? '#d9c8ff' : '#f2e6cc', { rough: 0.35, glow: ['gelo', 'eletrico', 'cosmo', 'trovao'].includes(el) ? 0.35 : 0, emis: glow });
   const glowM = mat(glow, { glow: 1.6, rough: 0.4 });
-  const ctx = { b, rnd, el, stage, rar, arch, c1, c2, glow, skinM, secM, darkM, hornM, glowM, npc: spec.npc, anim: { legs: [], tails: [], wings: [], eyes: [], spin: [], wave: [], flames: [], float: 0, head: null } };
-
+  const ctx = { b, rnd, el, stage, rar, arch, kind, c1: k1, c2: k2, c3: k3, glow, skinM: furM, furM, bellyM, secM: bellyM, darkM, hornM, glowM, npc: spec.npc, anim: { legs: [], tails: [], wings: [], eyes: [], spin: [], wave: [], flames: [], float: 0, head: null } };
   const root = new THREE.Group(); const body = b.g(root); ctx.body = body;
-  const R = ({ quad: buildQuad, biped: buildBiped, bird: buildBird, fish: buildFish, serpent: buildSerpent, insect: buildInsect, spirit: buildSpirit })[plan](ctx);
-  // R: { height, head, headR, top (ponto no alto da cabeça), back: [pontos das costas], tailTip, eyesFwd }
-  if (!spec.npc) { elementParts(ctx, R); armor(ctx, R); }
+  const plan = { sit: 'biped', bird: 'bird', sea: 'fish', snake: 'serpent', bug: 'insect' }[CUTE_PLAN[kind]] || 'quad';
+  const R = buildCute(ctx, kind);
+  if (!spec.npc) elementParts(ctx, R);
   if (spec.npc) hat(b, R.head, R.headR, spec.npc.chapeu);
   if (famObj?.fantasia && !b.sil) for (const k of famObj.fantasia) costume(ctx, R, k);
+  if (opts.roupa && !b.sil) wardrobe(ctx, R, opts.roupa);
   // aura de raridade alta no adulto
   if (!spec.npc && stage === 2 && ['epico', 'lendario', 'mitico'].includes(rar) && !b.sil) {
     const ring = b.m(root, G.ring, mat(rar === 'epico' ? '#ff6fb5' : rar === 'mitico' ? '#7df9ff' : '#ffc22e', { glow: 2 }), [0, 0.03, 0], [R.footR || 1, R.footR || 1, 1], [Math.PI / 2, 0, 0]);
@@ -259,6 +252,406 @@ export function buildCreature(spec, opts = {}) {
   const ctrl = controller(ctx, plan);
   root.userData = { ctrl, height: R.height * sc, sp: spec.sp, stage };
   return root;
+}
+
+
+// =====================================================================================
+// BICHOS FOFOS DE VERDADE (rodada 14): cada arquétipo vira um animal reconhecível —
+// gato, tigre, leão, cachorro, lobo, raposa, urso, panda, elefante, pinguim, macaco,
+// golfinho, passarinho, galinha, coruja, sapo, tartaruga... — com cabeça grande, olhos
+// grandes de anime (dois brilhos), focinho, bochechas rosadas e o elemento nos detalhes.
+// =====================================================================================
+const VAR = { felino: ['gato', 'tigre', 'leao', 'gato'], lobo: ['cachorro', 'lobo', 'cachorro'], urso: ['urso', 'panda', 'urso'], ave: ['passarinho', 'galinha', 'papagaio'], peixe: ['golfinho', 'peixe'] };
+function kindOf(arch, famId, el) {
+  if (arch === 'urso' && el === 'gelo') return 'ursopolar';
+  if (arch === 'urso' && el === 'planta') return 'panda';
+  if (arch === 'lobo' && el === 'gelo') return 'husky';
+  if (arch === 'felino' && el === 'fogo') return 'leao';
+  if (arch === 'felino' && el === 'cosmo') return 'pantera';
+  const v = VAR[arch]; if (!v) return arch;
+  let h = (famId * 2654435761) >>> 0; h ^= h >>> 13; return v[h % v.length];
+}
+// cores naturais: [pelo, barriga/focinho, marcas]; "viva" = quanto o elemento pinta o bicho
+const NAT = {
+  gato: ['#f2b26b', '#fff3e0', '#c9783a', 0.3], tigre: ['#f59a3a', '#fff6ea', '#2a1a14', 0.22], leao: ['#e8b45a', '#fff0d6', '#b5652a', 0.22], pantera: ['#3a3448', '#5a5070', '#1a1626', 0.3],
+  cachorro: ['#d9a066', '#fff4e6', '#8a5a34', 0.28], lobo: ['#8c96a6', '#eef2f6', '#4a5262', 0.3], husky: ['#6a7080', '#ffffff', '#3a3e48', 0.25], raposa: ['#f07a2a', '#fff6ea', '#3a2418', 0.25],
+  urso: ['#8a5a3a', '#e8c9a0', '#4a2e1c', 0.25], panda: ['#ffffff', '#ffffff', '#2a2a2e', 0.12], ursopolar: ['#f4f6fa', '#e6ecf2', '#9aa8b8', 0.2], mamute: ['#a8b0c0', '#c8d0dc', '#6a7080', 0.28],
+  javali: ['#ffb0c0', '#ffd8e0', '#e07890', 0.22], macaco: ['#9a6a44', '#f2d2b0', '#5a3a22', 0.25], coelho: ['#f4f0ea', '#ffffff', '#ffb8c8', 0.3], cervo: ['#c08a5a', '#fff2dc', '#7a5232', 0.25],
+  pinguim: ['#2b3240', '#ffffff', '#ffb030', 0.3], tartaruga: ['#8ad07a', '#f2f0c0', '#4a7a32', 0.35], sapo: ['#7ad04a', '#e8f6c0', '#3a7a22', 0.4], coruja: ['#a8825a', '#f2e2c8', '#5a3e24', 0.3],
+  passarinho: ['#6ab8f0', '#fff4d0', '#ffb030', 0.55], galinha: ['#ffffff', '#fff6e0', '#e8322a', 0.25], papagaio: ['#3ac05a', '#ffd34d', '#e8322a', 0.45], lontra: ['#8a5a3a', '#e8c9a0', '#4a2e1c', 0.25],
+  porcoespinho: ['#c8a080', '#f2dcc0', '#6a4a32', 0.3], cavalo: ['#c08a5a', '#f2dcc0', '#5a3a22', 0.3], hipopotamo: ['#a890b8', '#f0c8d8', '#7a6088', 0.3], rinoceronte: ['#9aa0a8', '#c8ccd4', '#6a7078', 0.3],
+  crocodilo: ['#5aa04a', '#d8e8a0', '#2f6a2a', 0.4], lagarto: ['#7ac05a', '#e8f2b0', '#3a7a2a', 0.5], dino: ['#5ac08a', '#e8f6c8', '#2f7a52', 0.5], dragao: ['#7a5ad6', '#ffe8a8', '#3a2a7a', 0.75],
+  grifo: ['#e8b460', '#ffffff', '#8a5a2a', 0.35], morcego: ['#6a5a8a', '#c8b8e8', '#3a2e50', 0.45], golfinho: ['#7ab8e8', '#f0f8ff', '#3a78b0', 0.4], peixe: ['#ff9a3a', '#ffffff', '#2a1a14', 0.55],
+  tubarao: ['#8aa0b8', '#ffffff', '#4a5a70', 0.4], arraia: ['#6a90b8', '#eef4ff', '#3a5a80', 0.5], serpente: ['#7ac05a', '#f2f0b0', '#3a7a2a', 0.55], enguia: ['#5a80a8', '#dfe8f6', '#2a4a70', 0.55],
+  besouro: ['#e8322a', '#2a2a2e', '#1a1a1e', 0.35], mariposa: ['#ffb0d8', '#fff4fa', '#7a5ad6', 0.75], escorpiao: ['#ff6a4a', '#ffd0c0', '#a8321a', 0.4], aguaviva: ['#c8a0ff', '#f4e8ff', '#ff8ac8', 0.75],
+  polvo: ['#ff7a9a', '#ffd0dc', '#c84a6a', 0.45], golem: ['#a89a88', '#d8ccb8', '#6a5e50', 0.6],
+};
+const EYE_DARK = new THREE.MeshStandardMaterial({ color: '#1c1420', roughness: 0.15 });
+const HL = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+const geoC2 = new Map(); const gc = (k, f) => { if (!geoC2.has(k)) geoC2.set(k, f()); return geoC2.get(k); };
+const ARC = () => gc('arc', () => new THREE.TorusGeometry(1, 0.14, 6, 18, Math.PI));
+const ringArc = (a) => gc('ring' + a, () => new THREE.TorusGeometry(1, 0.05, 6, 24, a));
+// ponto na superfície de uma cabeça (esfera de raio hr, um pouco achatada)
+const onHead = (hr, x, y, k = 0.96) => Math.sqrt(Math.max(0, hr * hr - x * x - y * y)) * k;
+
+function cuteColors(ctx, kind, famObj, npc) {
+  const N = NAT[kind] || NAT.gato; let [c1, c2, c3, viva] = N;
+  if (npc) return [npc.cor, shade(npc.cor, 0, -0.1, 0.18), shade(npc.cor, 0, 0, -0.25)];
+  if (famObj?.cores) return [famObj.cores[0], famObj.cores[1], shade(famObj.cores[0], 0, 0, -0.22)];
+  const E = ELEMENTS[ctx.el]?.cores || ['#888888'];
+  const mix = (a, b, k) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString();
+  const vary = ((famObj?.id || 0) * 37 % 9 - 4) * 0.012;
+  if (viva <= 0.35) viva *= 0.5; // bicho de verdade: o elemento só tinge de leve (ele aparece nos detalhes)
+  c1 = shade(mix(c1, E[0], viva), vary, 0.04, 0); c2 = mix(c2, E[1], viva * 0.35); c3 = mix(c3, E[0], viva * 0.25);
+  if (ctx.shiny) { c1 = shade(c1, 0.45, 0.12, 0.05); c3 = shade(c3, 0.4, 0, 0); }
+  return [c1, c2, c3];
+}
+
+// ---------- rosto: olhos de anime, nariz, boca, bochechas ----------
+function cuteFace(ctx, head, hr, o = {}) {
+  const { b, stage } = ctx;
+  const ex = hr * (o.ex ?? 0.36), ey = hr * (o.ey ?? 0.04), big = (stage === 0 ? 1.15 : 1) * (o.eye ?? 1);
+  const w = hr * 0.17 * big, hh = hr * 0.22 * big; const ez = onHead(hr, ex, ey, o.flat ?? 0.93);
+  const iris = ctx.el ? ctx.glow : '#7a4a2b';
+  for (const sx of [1, -1]) {
+    const g = b.g(head, [sx * ex, ey, ez], [-0.05, sx * (o.yaw ?? 0.38), 0]);
+    b.m(g, G.sph, b.sil ? SIL : EYE_DARK, [0, 0, 0], [w, hh, w * 0.55]);
+    if (!b.sil) {
+      b.m(g, G.sph, mat(iris, { rough: 0.2, glow: 0.25, emis: iris }), [0, -hh * 0.38, w * 0.3], [w * 0.62, hh * 0.4, w * 0.3]).castShadow = false;
+      b.m(g, G.sph, HL, [-w * 0.3, hh * 0.36, w * 0.46], [w * 0.36, hh * 0.3, w * 0.12]).castShadow = false;
+      b.m(g, G.sph, HL, [w * 0.32, -hh * 0.22, w * 0.5], [w * 0.15, hh * 0.12, w * 0.06]).castShadow = false;
+    }
+    ctx.anim.eyes.push(g);
+  }
+  ctx.eyeAt = { head, x: ex, y: ey, z: ez, r: hr };
+  // bochechas rosadas
+  if (!b.sil && o.blush !== false) for (const sx of [1, -1]) { const x = sx * hr * 0.56, y = -hr * 0.2; b.m(head, G.sph, mat('#ff8aa8', { op: 0.55, rough: 0.6 }), [x, y, onHead(hr, x, y, 0.9)], [hr * 0.15, hr * 0.09, hr * 0.06], [0, sx * 0.5, 0]).castShadow = false; }
+}
+// focinho (com nariz e boca); len 0 = rostinho reto (gato, macaco); devolve a ponta
+function snout(ctx, head, hr, o) {
+  const { b } = ctx; const len = hr * (o.len ?? 0.25), sw = hr * (o.w ?? 0.4), sh = hr * (o.h ?? 0.28);
+  const y = -hr * (o.y ?? 0.24); const z0 = onHead(hr, 0, y, 0.9);
+  const m = o.m || ctx.bellyM;
+  if (o.cat) { for (const sx of [1, -1]) b.m(head, G.sph, m, [sx * hr * 0.12, y, z0 + hr * 0.02], [hr * 0.16, hr * 0.13, hr * 0.12]); }
+  else b.m(head, G.sph, m, [0, y, z0 + len * 0.35], [sw, sh, Math.max(len, hr * 0.12)]);
+  const tipZ = o.cat ? z0 + hr * 0.12 : z0 + len * 1.25;
+  const ny = y + (o.cat ? hr * 0.08 : sh * 0.5);
+  b.m(head, G.sph, mat(o.nose || '#2a1e24', { rough: 0.25 }), [0, ny, tipZ - hr * 0.02], o.pig ? [hr * 0.16, hr * 0.12, hr * 0.06] : [hr * 0.1, hr * 0.075, hr * 0.07]);
+  if (o.pig && !b.sil) for (const sx of [1, -1]) b.m(head, G.sph, mat('#b0506a'), [sx * hr * 0.05, ny, tipZ + hr * 0.02], [hr * 0.03, hr * 0.045, hr * 0.02]);
+  ctx.nose = [0, ny, tipZ];
+  // boquinha sorrindo (gato e coelho: "ω")
+  const mm = mat('#3a2026', { rough: 0.5 }); const my = y - sh * (o.cat ? 0.35 : 0.55), mz = o.cat ? z0 + hr * 0.1 : z0 + len * 0.95;
+  if (!b.sil) {
+    if (o.cat || o.w2) for (const sx of [1, -1]) b.m(head, ARC(), mm, [sx * hr * 0.055, my, mz], hr * 0.055, [0, 0, Math.PI]).castShadow = false;
+    else b.m(head, ARC(), mm, [0, my, mz], hr * 0.09, [0.2, 0, Math.PI]).castShadow = false;
+  }
+  if (o.whiskers && !b.sil) for (const sx of [1, -1]) for (let i = 0; i < 2; i++) b.limb(head, mat('#ffffff', { rough: 0.5 }), V(sx * hr * 0.16, y + i * hr * 0.05, mz), V(sx * hr * 0.52, y + i * hr * 0.1 - hr * 0.02, mz - hr * 0.08), hr * 0.008);
+  return tipZ;
+}
+function ears(ctx, head, hr, type) {
+  const { b } = ctx; const fur = ctx.furM, inner = mat('#ffb0c0', { rough: 0.7 }), dark = ctx.darkM;
+  for (const sx of [1, -1]) {
+    switch (type) {
+      case 'gato': case 'lobo': case 'raposa': case 'husky': {
+        const big = type === 'raposa' ? 1.35 : type === 'gato' ? 1 : 1.15;
+        const g = b.g(head, [sx * hr * 0.52, hr * 0.66, -hr * 0.05], [0, 0, -sx * 0.32]);
+        b.m(g, G.cone, type === 'husky' ? dark : fur, [0, hr * 0.2 * big, 0], [hr * 0.3 * big, hr * 0.46 * big, hr * 0.15]);
+        b.m(g, G.cone, type === 'raposa' ? dark : inner, [0, hr * 0.17 * big, hr * 0.06], [hr * 0.18 * big, hr * 0.3 * big, hr * 0.07]);
+        break; }
+      case 'redonda': case 'urso': case 'panda': case 'tigre': case 'leao': case 'hipo': {
+        const s = type === 'hipo' ? 0.6 : type === 'tigre' || type === 'leao' ? 0.85 : 1;
+        const g = b.g(head, [sx * hr * 0.6, hr * 0.66, -hr * 0.05]);
+        b.m(g, G.sph, type === 'panda' ? dark : fur, [0, 0, 0], [hr * 0.25 * s, hr * 0.25 * s, hr * 0.13 * s]);
+        b.m(g, G.sph, type === 'panda' ? mat('#4a4a52') : type === 'tigre' ? mat('#2a1a14') : inner, [0, -hr * 0.02, hr * 0.05], [hr * 0.15 * s, hr * 0.15 * s, hr * 0.07 * s]);
+        break; }
+      case 'cachorro': { const g = b.g(head, [sx * hr * 0.7, hr * 0.42, -hr * 0.05], [0, 0, sx * 0.25]); b.m(g, G.sph, dark, [0, -hr * 0.22, 0], [hr * 0.18, hr * 0.42, hr * 0.1]); break; }
+      case 'coelho': { const g = b.g(head, [sx * hr * 0.28, hr * 0.78, -hr * 0.05], [-0.12, 0, -sx * 0.16]); b.m(g, G.sph, fur, [0, hr * 0.55, 0], [hr * 0.17, hr * 0.62, hr * 0.09]); b.m(g, G.sph, inner, [0, hr * 0.55, hr * 0.05], [hr * 0.1, hr * 0.5, hr * 0.05]); break; }
+      case 'elefante': { const g = b.g(head, [sx * hr * 0.88, hr * 0.05, -hr * 0.1], [0, sx * 0.55, 0]); b.m(g, G.sph, fur, [0, 0, 0], [hr * 0.1, hr * 0.68, hr * 0.58]); b.m(g, G.sph, mat('#f0b8c8'), [0, -hr * 0.02, hr * 0.04], [hr * 0.07, hr * 0.52, hr * 0.44]); break; }
+      case 'cervo': case 'cavalo': { const g = b.g(head, [sx * hr * 0.6, hr * 0.62, -hr * 0.1], [0, 0, -sx * (type === 'cervo' ? 0.9 : 0.35)]); b.m(g, G.sph, fur, [0, hr * 0.2, 0], [hr * 0.13, hr * 0.3, hr * 0.08]); b.m(g, G.sph, inner, [0, hr * 0.2, hr * 0.04], [hr * 0.07, hr * 0.2, hr * 0.04]); break; }
+      case 'porco': { const g = b.g(head, [sx * hr * 0.55, hr * 0.62, 0], [0.5, 0, -sx * 0.4]); b.m(g, G.cone, fur, [0, hr * 0.15, 0], [hr * 0.2, hr * 0.3, hr * 0.08]); break; }
+      case 'macaco': { const g = b.g(head, [sx * hr * 0.95, hr * 0.05, -hr * 0.05]); b.m(g, G.sph, fur, [0, 0, 0], [hr * 0.12, hr * 0.26, hr * 0.26]); b.m(g, G.sph, ctx.bellyM, [sx * hr * 0.03, 0, 0.01], [hr * 0.08, hr * 0.18, hr * 0.18]); break; }
+      case 'tufo': { const g = b.g(head, [sx * hr * 0.5, hr * 0.78, -hr * 0.1], [0, 0, -sx * 0.45]); b.m(g, G.cone, fur, [0, hr * 0.15, 0], [hr * 0.14, hr * 0.38, hr * 0.08]); break; }
+      case 'morcego': { const g = b.g(head, [sx * hr * 0.55, hr * 0.7, 0], [0, 0, -sx * 0.45]); b.m(g, G.cone, fur, [0, hr * 0.3, 0], [hr * 0.32, hr * 0.7, hr * 0.12]); b.m(g, G.cone, inner, [0, hr * 0.26, hr * 0.06], [hr * 0.2, hr * 0.5, hr * 0.05]); break; }
+    }
+  }
+}
+function tail(ctx, parent, base, type, k = 1) {
+  const { b } = ctx; const tg = b.g(parent, base.toArray()); ctx.anim.tails.push(tg); let tip = base.clone();
+  const tt = (pts, r0, r1, m, tipM, tipR) => { b.m(tg, taperTube(pts.map((p) => p.multiplyScalar(k)), r0 * k, r1 * k), m); const p = pts[pts.length - 1]; if (tipM) b.m(tg, G.sph, tipM, p.toArray(), tipR * k); tip = base.clone().add(p); };
+  switch (type) {
+    case 'gato': tt([V(0, 0, 0), V(0, 0.12, -0.2), V(0, 0.42, -0.3), V(0, 0.62, -0.2)], 0.07, 0.055, ctx.furM, ctx.furM, 0.06); break;
+    case 'tigre': tt([V(0, 0, 0), V(0, 0.12, -0.2), V(0, 0.42, -0.3), V(0, 0.62, -0.2)], 0.07, 0.055, ctx.furM, ctx.darkM, 0.065); break;
+    case 'leao': tt([V(0, 0, 0), V(0, 0.05, -0.25), V(0, 0.25, -0.45), V(0, 0.45, -0.45)], 0.045, 0.035, ctx.furM, ctx.darkM, 0.1); break;
+    case 'raposa': case 'lobo': case 'husky': { const s = type === 'raposa' ? 1.15 : 0.9; b.m(tg, G.sph, ctx.furM, [0, 0.14 * k, -0.28 * k], [0.16 * s * k, 0.17 * s * k, 0.38 * s * k], [-0.7, 0, 0]); b.m(tg, G.sph, type === 'lobo' ? ctx.darkM : mat('#ffffff', { rough: 0.85 }), [0, 0.34 * k * s, -0.52 * k * s], [0.12 * s * k, 0.13 * s * k, 0.16 * s * k]); tip = base.clone().add(V(0, 0.36 * k, -0.56 * k)); break; }
+    case 'cachorro': tt([V(0, 0, 0), V(0, 0.15, -0.12), V(0, 0.32, -0.08)], 0.06, 0.045, ctx.furM, ctx.furM, 0.05); break;
+    case 'pompom': b.m(tg, G.sph, mat('#ffffff', { rough: 0.95 }), [0, 0.04, -0.06], 0.12 * k); tip = base.clone().add(V(0, 0.05, -0.1)); break;
+    case 'bolinha': b.m(tg, G.sph, ctx.furM, [0, 0.02, -0.04], 0.08 * k); break;
+    case 'porco': b.m(tg, gc('cachinho', () => taperTube([V(0, 0, 0), V(0.06, 0.06, -0.06), V(0, 0.1, -0.1), V(-0.05, 0.06, -0.08), V(0, 0.04, -0.14)], 1, 0.7)), ctx.furM, [0, 0, 0], 0.035 * k); break;
+    case 'cavalo': tt([V(0, 0, 0), V(0, -0.05, -0.15), V(0, -0.3, -0.25), V(0, -0.5, -0.22)], 0.08, 0.06, ctx.darkM); break;
+    case 'fio': tt([V(0, 0, 0), V(0, -0.12, -0.12), V(0, -0.28, -0.14)], 0.025, 0.02, ctx.furM, ctx.darkM, 0.05); break;
+    case 'reptil': tt([V(0, 0, 0), V(0, -0.05, -0.3), V(0.04, -0.12, -0.6), V(0, -0.16, -0.85)], 0.15, 0.03, ctx.furM); break;
+    case 'macaco': tt([V(0, 0, 0), V(0, 0.05, -0.3), V(0, 0.35, -0.42), V(0, 0.55, -0.25), V(0, 0.45, -0.12)], 0.04, 0.035, ctx.furM); break;
+    case 'lontra': tt([V(0, 0, 0), V(0, -0.05, -0.25), V(0, -0.1, -0.5)], 0.12, 0.05, ctx.furM); break;
+  }
+  return tip;
+}
+// cachecol do elemento: o sinal de que o bicho evoluiu (Adulto)
+function collar(ctx, parent, pos, r) {
+  if (ctx.stage < 2 || ctx.npc || ctx.b.sil) return;
+  const cm = mat(ctx.glow || '#ff4a4a', { rough: 0.6 });
+  ctx.b.m(parent, G.ring, cm, pos.toArray(), [r, r, 2.4], [Math.PI / 2, 0, 0]).castShadow = false;
+  ctx.b.m(parent, G.sph, mat(ELEMENTS[ctx.el]?.cores[2] || '#ffd34d', { glow: 0.8, rough: 0.3 }), [pos.x, pos.y - r * 0.15, pos.z + r], r * 0.22).castShadow = false;
+}
+
+// ---------- 4 patas, estilo filhote: corpo redondo, cabeça grande, perninhas ----------
+const QK = {
+  gato: { L: 0.4, H: 0.29, W: 0.29, leg: 0.24, legR: 0.08, hr: 0.38, ears: 'gato', tail: 'gato', face: { cat: true, whiskers: true } },
+  tigre: { L: 0.46, H: 0.33, W: 0.32, leg: 0.28, legR: 0.1, hr: 0.4, ears: 'tigre', tail: 'tigre', face: { cat: true, whiskers: true }, stripes: true },
+  leao: { L: 0.46, H: 0.33, W: 0.32, leg: 0.28, legR: 0.1, hr: 0.38, ears: 'leao', tail: 'leao', face: { cat: true }, mane: true },
+  pantera: { L: 0.46, H: 0.31, W: 0.3, leg: 0.3, legR: 0.09, hr: 0.37, ears: 'gato', tail: 'gato', face: { cat: true, whiskers: true } },
+  cachorro: { L: 0.42, H: 0.3, W: 0.3, leg: 0.26, legR: 0.09, hr: 0.38, ears: 'cachorro', tail: 'cachorro', face: { len: 0.3, w: 0.4, h: 0.26 }, spot: true },
+  lobo: { L: 0.46, H: 0.31, W: 0.3, leg: 0.3, legR: 0.085, hr: 0.37, ears: 'lobo', tail: 'lobo', face: { len: 0.42, w: 0.36, h: 0.24 } },
+  husky: { L: 0.46, H: 0.31, W: 0.3, leg: 0.3, legR: 0.085, hr: 0.38, ears: 'husky', tail: 'husky', face: { len: 0.36, w: 0.38, h: 0.25 }, mask: true },
+  raposa: { L: 0.4, H: 0.27, W: 0.26, leg: 0.24, legR: 0.07, hr: 0.36, ears: 'raposa', tail: 'raposa', face: { len: 0.4, w: 0.32, h: 0.22 }, socks: true },
+  urso: { L: 0.48, H: 0.38, W: 0.38, leg: 0.24, legR: 0.12, hr: 0.42, ears: 'urso', tail: 'bolinha', face: { len: 0.26, w: 0.42, h: 0.3 } },
+  ursopolar: { L: 0.5, H: 0.38, W: 0.38, leg: 0.26, legR: 0.12, hr: 0.4, ears: 'urso', tail: 'bolinha', face: { len: 0.3, w: 0.4, h: 0.28, nose: '#2a2a32' } },
+  panda: { L: 0.48, H: 0.4, W: 0.4, leg: 0.24, legR: 0.12, hr: 0.44, ears: 'panda', tail: 'bolinha', face: { len: 0.22, w: 0.38, h: 0.26 }, panda: true },
+  mamute: { L: 0.55, H: 0.44, W: 0.44, leg: 0.32, legR: 0.14, hr: 0.46, ears: 'elefante', tail: 'fio', trunk: true },
+  javali: { L: 0.44, H: 0.34, W: 0.34, leg: 0.22, legR: 0.09, hr: 0.38, ears: 'porco', tail: 'porco', face: { len: 0.12, w: 0.24, h: 0.2, pig: true, nose: '#f07898' } },
+  coelho: { L: 0.34, H: 0.3, W: 0.29, leg: 0.16, legR: 0.08, hr: 0.38, ears: 'coelho', tail: 'pompom', face: { cat: true, w2: true, nose: '#ff7a9a' } },
+  cervo: { L: 0.42, H: 0.28, W: 0.26, leg: 0.42, legR: 0.06, hr: 0.34, ears: 'cervo', tail: 'pompom', face: { len: 0.34, w: 0.3, h: 0.22 }, neck: 0.18, spots: true, antlers: true },
+  cavalo: { L: 0.5, H: 0.32, W: 0.28, leg: 0.48, legR: 0.075, hr: 0.33, ears: 'cavalo', tail: 'cavalo', face: { len: 0.5, w: 0.3, h: 0.28 }, neck: 0.24, hmane: true },
+  lontra: { L: 0.48, H: 0.24, W: 0.24, leg: 0.15, legR: 0.07, hr: 0.33, ears: 'urso', tail: 'lontra', face: { len: 0.16, w: 0.36, h: 0.22, whiskers: true } },
+  porcoespinho: { L: 0.38, H: 0.3, W: 0.3, leg: 0.14, legR: 0.07, hr: 0.32, ears: 'urso', tail: 'bolinha', face: { len: 0.3, w: 0.22, h: 0.18 }, quills: true },
+  hipopotamo: { L: 0.55, H: 0.42, W: 0.45, leg: 0.2, legR: 0.13, hr: 0.44, ears: 'hipo', tail: 'fio', face: { len: 0.3, w: 0.52, h: 0.36, nose: '#7a5a7a' } },
+  rinoceronte: { L: 0.56, H: 0.42, W: 0.42, leg: 0.26, legR: 0.13, hr: 0.42, ears: 'cervo', tail: 'fio', face: { len: 0.42, w: 0.42, h: 0.32 }, horn: true },
+  crocodilo: { L: 0.6, H: 0.22, W: 0.3, leg: 0.14, legR: 0.08, hr: 0.34, tail: 'reptil', face: { len: 0.75, w: 0.36, h: 0.18, w2: false }, spikes: true, reptile: true },
+  lagarto: { L: 0.44, H: 0.22, W: 0.26, leg: 0.16, legR: 0.07, hr: 0.34, tail: 'reptil', face: { len: 0.3, w: 0.32, h: 0.18 }, reptile: true },
+  tartaruga: { L: 0.42, H: 0.24, W: 0.38, leg: 0.14, legR: 0.09, hr: 0.32, tail: 'bolinha', face: { len: 0.12, w: 0.3, h: 0.2 }, shell: true, reptile: true },
+  dragao: { L: 0.48, H: 0.32, W: 0.32, leg: 0.28, legR: 0.1, hr: 0.4, ears: 'tufo', tail: 'reptil', face: { len: 0.34, w: 0.36, h: 0.24 }, wings: 'membrana', horns: true, spikes: true, reptile: true },
+  grifo: { L: 0.46, H: 0.32, W: 0.31, leg: 0.3, legR: 0.09, hr: 0.36, ears: 'tufo', tail: 'leao', wings: 'penas', beak: true },
+};
+function buildCuteQuad(ctx, K) {
+  const { b, stage } = ctx; let { L, H, W, leg, legR, hr } = K; const neck = K.neck || 0;
+  if (stage === 0) { hr *= 1.14; leg *= 0.8; L *= 0.86; H *= 0.92; }
+  if (stage === 2) { L *= 1.08; H *= 1.06; W *= 1.06; leg *= 1.1; legR *= 1.08; }
+  const by = leg + H * 0.82;
+  const body = b.g(ctx.body);
+  b.m(body, G.sph, ctx.furM, [0, by, 0], [W, H, L]);
+  if (!K.shell) b.m(body, G.sph, ctx.bellyM, [0, by - H * 0.24, L * 0.1], [W * 0.8, H * 0.74, L * 0.86]);
+  if (K.panda) { b.m(body, G.sph, ctx.darkM, [0, by + H * 0.05, L * 0.45], [W * 1.04, H * 1.02, L * 0.32]); }
+  if (K.stripes && !b.sil) for (let i = 0; i < 4; i++) { const z = L * (0.55 - i * 0.32); const s = Math.sqrt(1 - Math.min(0.95, (z / L) ** 2)); b.m(body, ringArc(Math.PI * 0.9), ctx.darkM, [0, by, z], [W * s * 1.02, H * s * 1.02, 1], [0, 0, Math.PI * 0.05]).castShadow = false; }
+  if (K.spots && !b.sil) for (let i = 0; i < 6; i++) { const z = L * (0.4 - i * 0.16), x = (i % 2 ? 1 : -1) * W * 0.4; b.m(body, G.sph, mat('#fff4e0'), [x, by + H * 0.72, z], [0.04, 0.02, 0.04]).castShadow = false; }
+  if (K.spot && !b.sil) b.m(body, G.sph, ctx.darkM, [W * 0.5, by + H * 0.35, -L * 0.2], [W * 0.5, H * 0.5, L * 0.4]);
+  if (K.shell) { b.m(body, G.dome, mat(ctx.c3, { kind: 'casco', seed: 5, rough: 0.55 }), [0, by - H * 0.15, 0], [W * 1.12, H * 1.75, L * 1.12]); b.m(body, G.ring, ctx.bellyM, [0, by - H * 0.15, 0], [W * 1.12, L * 1.12, 2.5], [Math.PI / 2, 0, 0]); }
+  // perninhas (pivô no quadril para andar) com patinhas redondas
+  const legM = K.panda ? ctx.darkM : ctx.furM; const pawM = K.socks ? ctx.darkM : K.panda ? ctx.darkM : ctx.bellyM;
+  for (const [sx, sz, ph] of [[1, 1, 0], [-1, 1, Math.PI], [1, -1, Math.PI], [-1, -1, 0]]) {
+    const hip = b.g(body, [sx * W * (K.reptile ? 0.72 : 0.55), by - H * 0.35, sz * L * 0.55]);
+    const fy = -(by - H * 0.35) + legR * 0.9; const fx = K.reptile ? sx * legR * 1.2 : 0;
+    b.limb(hip, legM, V(0, 0, 0), V(fx, fy, 0.01), legR);
+    b.m(hip, G.sph, pawM, [fx, fy - legR * 0.35, legR * 0.3], [legR * 1.3, legR * 0.75, legR * 1.5]);
+    ctx.anim.legs.push({ g: hip, ph });
+  }
+  // cabeça
+  const hy = by + H * 0.5 + hr * 0.5 + neck, hz = L * 0.8 + neck * 0.45;
+  if (neck) b.limb(body, ctx.furM, V(0, by + H * 0.35, L * 0.62), V(0, hy - hr * 0.35, hz - hr * 0.25), hr * 0.42);
+  const head = b.g(body, [0, hy, hz]); ctx.anim.head = head;
+  b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr, hr * 0.92, hr * 0.95]);
+  if (K.mask) b.m(head, G.sph, ctx.bellyM, [0, -hr * 0.2, hr * 0.32], [hr * 0.78, hr * 0.62, hr * 0.7]);
+  if (K.panda && !b.sil) for (const sx of [1, -1]) b.m(head, G.sph, ctx.darkM, [sx * hr * 0.36, hr * 0.02, onHead(hr, hr * 0.36, 0, 0.86)], [hr * 0.21, hr * 0.27, hr * 0.1], [0, sx * 0.35, -sx * 0.5]);
+  if (K.stripes && !b.sil) for (const sx of [-1, 0, 1]) b.m(head, G.sph, ctx.darkM, [sx * hr * 0.2, hr * 0.62, hr * 0.62], [hr * 0.05, hr * 0.16, hr * 0.05], [0.6, 0, sx * 0.3]).castShadow = false;
+  if (K.beak) { b.m(head, G.sph, mat('#ffffff', { rough: 0.85 }), [0, hr * 0.05, 0], [hr * 1.02, hr * 0.94, hr * 0.97]); b.m(head, G.cone, mat('#ffb030', { rough: 0.4 }), [0, -hr * 0.18, hr * 0.98], [hr * 0.2, hr * 0.42, hr * 0.2], [Math.PI / 2 + 0.4, 0, 0]); cuteFace(ctx, head, hr, {}); }
+  else { cuteFace(ctx, head, hr, {}); if (K.face) snout(ctx, head, hr, K.face); }
+  ears(ctx, head, hr, K.ears);
+  if (K.mane) { const mm = ctx.darkM; for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; b.m(head, G.sph, mm, [Math.cos(a) * hr * 0.86, Math.sin(a) * hr * 0.82 - hr * 0.05, -hr * 0.22], [hr * 0.3, hr * 0.3, hr * 0.26]); } }
+  if (K.trunk) { const pts = [V(0, 0, 0), V(0, -0.32, 0.18), V(0, -0.62, 0.22), V(0, -0.78, 0.42)].map((v) => v.multiplyScalar(hr)); b.m(head, taperTube(pts, hr * 0.17, hr * 0.1), ctx.furM, [0, -hr * 0.12, hr * 0.82]); ctx.nose = [0, -hr * 0.85, hr * 1.25]; if (stage >= 1) for (const sx of [1, -1]) b.m(head, G.cone, mat('#fff8ec', { rough: 0.4 }), [sx * hr * 0.28, -hr * 0.5, hr * 0.78], [hr * 0.06, hr * 0.28, hr * 0.06], [-0.7, 0, sx * 0.3]); }
+  if (K.horn) { b.m(head, G.cone, mat('#f2ead8', { rough: 0.4 }), [0, -hr * 0.02, hr * 1.18], [hr * 0.14, hr * (0.4 + stage * 0.15), hr * 0.14], [0.5, 0, 0]); }
+  if (K.horns || (K.antlers && stage >= 1)) for (const sx of [1, -1]) {
+    if (K.antlers) { const g = b.g(head, [sx * hr * 0.32, hr * 0.78, -hr * 0.05], [0, 0, -sx * 0.35]); const am = mat('#d8b890', { rough: 0.6 }); b.limb(g, am, V(0, 0, 0), V(0, hr * 0.5, 0), hr * 0.05); b.limb(g, am, V(0, hr * 0.25, 0), V(sx * hr * 0.25, hr * 0.45, hr * 0.05), hr * 0.04); if (stage === 2) b.limb(g, am, V(0, hr * 0.42, 0), V(-sx * hr * 0.18, hr * 0.62, 0), hr * 0.035); }
+    else b.m(head, G.cone, mat('#fff2d0', { rough: 0.4 }), [sx * hr * 0.35, hr * 0.78, -hr * 0.2], [hr * 0.1, hr * (0.35 + stage * 0.1), hr * 0.1], [-0.4, 0, -sx * 0.25]);
+  }
+  if (K.hmane) for (let i = 0; i < 6; i++) { const k = i / 5; const p = V(0, by + H * 0.6, L * 0.55).lerp(V(0, hy + hr * 0.7, hz - hr * 0.45), k); b.m(body, G.sph, ctx.darkM, p.toArray(), [0.06, 0.1, 0.09]); }
+  if (K.quills) for (let i = 0; i < 26; i++) { const a = (i * 2.399) % (Math.PI * 2), e = 0.25 + (i % 5) * 0.14; const dir = V(Math.cos(a) * Math.cos(e) * 0.8, Math.sin(e) + 0.2, -Math.abs(Math.sin(a)) * Math.cos(e) - 0.1).normalize(); const p = V(0, by, -L * 0.05).add(V(dir.x * W, dir.y * H, dir.z * L)); b.aim(b.m(body, G.cone, ctx.darkM, p.toArray(), [0.03, 0.16, 0.03]), dir); }
+  if (K.spikes && !b.sil) for (let i = 0; i < 4; i++) b.m(body, G.cone, mat(ctx.c2, { rough: 0.5 }), [0, by + H * 0.92, L * (0.35 - i * 0.28)], [0.05, 0.1 + stage * 0.03, 0.05], [-0.3, 0, 0]);
+  if (K.wings) cuteWings(ctx, body, V(0, by + H * 0.8, L * 0.1), K.wings, 0.7 + stage * 0.2);
+  collar(ctx, head, V(0, -hr * 0.78, -hr * 0.05), hr * 0.62);
+  const tailTip = K.tail ? tail(ctx, body, V(0, by + H * 0.25, -L * 0.92), K.tail, 1 + stage * 0.1) : V(0, by, -L);
+  const back = []; for (let i = 0; i < 5; i++) back.push(V(0, by + H * (K.shell ? 1.4 : 0.96), L * (0.45 - i * 0.24)));
+  return { height: hy + hr * 1.05, head, headR: hr, top: V(0, hr * 0.92, 0), back, backParent: body, tailTip, tailParent: body, footR: Math.max(L * 1.35, W * 1.6), chest: V(0, by - H * 0.05, L * 0.95), shoulders: [] };
+}
+function cuteWings(ctx, parent, at, kind, s) {
+  const { b } = ctx;
+  for (const sx of [1, -1]) {
+    const g = b.g(parent, [at.x + sx * 0.16, at.y, at.z]);
+    if (kind === 'membrana') { // asinha de morcego/dragão: três gomos arredondados e o ossinho de cima
+      const wm = mat(shade(ctx.c2, 0, 0, -0.08), { rough: 0.6 });
+      g.rotation.z = sx * 0.5; g.position.z -= 0.08;
+      [[0.18, 0.1, 0.2, 0.17], [0.36, 0.02, 0.18, 0.16], [0.5, -0.08, 0.14, 0.13]].forEach(([x, y, w, h]) => b.m(g, G.sph, wm, [sx * x * s, y * s, -0.02 * s], [w * s, h * s, 0.03 * s], [0, sx * 0.3, 0]));
+      b.m(g, G.sph, ctx.furM, [sx * 0.6 * s, 0.12 * s, -0.03 * s], 0.04 * s); }
+    else for (let i = 0; i < 5; i++) b.m(g, G.sph, i < 2 ? ctx.bellyM : ctx.furM, [sx * (0.1 + i * 0.1) * s, 0.02 + i * 0.03, -i * 0.04 * s], [0.08 * s, 0.035 * s, (0.26 - i * 0.02) * s], [0, sx * (0.3 + i * 0.12), 0]);
+    ctx.anim.wings.push({ g, sx });
+  }
+}
+
+// ---------- sentados em 2 patas: macaco, pinguim, sapo, coruja, golem, dinossauro ----------
+function buildCuteSit(ctx, kind) {
+  const { b, stage } = ctx; const st0 = stage === 0; const big = [0.9, 1, 1.1][stage];
+  const body = b.g(ctx.body); let hr = 0.4 * (st0 ? 1.1 : 1); const W = 0.36 * big, Hh = 0.42 * big, D = 0.32 * big;
+  const by = Hh * 0.95; let head, hy, tailTip = V(0, 0.3, -0.4);
+  const feet = (m, wide = 0.16, len = 0.16) => { for (const [sx, ph] of [[1, 0], [-1, Math.PI]]) { const g = b.g(body, [sx * W * 0.5, 0.06, D * 0.35]); b.m(g, G.sph, m, [0, 0, len * 0.3], [wide * 0.6, 0.06, len * 0.75]); ctx.anim.legs.push({ g, ph }); } };
+  const arms = (m, len = 0.3, r = 0.07, out = 0.4) => { for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 0.85, by + Hh * 0.35, D * 0.1], [0, 0, sx * out]); b.limb(g, m, V(0, 0, 0), V(0, -len, 0.05), r); b.m(g, G.sph, m, [0, -len - r * 0.3, 0.06], r * 1.25); ctx.anim.wings.push({ g, sx, flap: 0.12, slow: true }); } };
+  switch (kind) {
+    case 'pinguim': {
+      b.m(body, G.sph, ctx.furM, [0, by, 0], [W, Hh, D]); b.m(body, G.sph, mat('#ffffff', { rough: 0.8 }), [0, by - Hh * 0.08, D * 0.35], [W * 0.78, Hh * 0.85, D * 0.72]);
+      hy = by + Hh * 0.82 + hr * 0.45; head = b.g(body, [0, hy, D * 0.08]);
+      b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr, hr * 0.92, hr * 0.92]); b.m(head, G.sph, mat('#ffffff', { rough: 0.8 }), [0, -hr * 0.12, hr * 0.32], [hr * 0.78, hr * 0.66, hr * 0.68]);
+      cuteFace(ctx, head, hr, { ey: 0.02 }); b.m(head, G.cone, mat('#ffb030', { rough: 0.4 }), [0, -hr * 0.2, hr * 0.95], [hr * 0.13, hr * 0.22, hr * 0.13], [Math.PI / 2 + 0.2, 0, 0]); ctx.nose = [0, -hr * 0.2, hr * 1.05];
+      for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 0.95, by + Hh * 0.25, 0], [0, 0, sx * 0.35]); b.m(g, G.sph, ctx.furM, [sx * 0.02, -0.16, 0], [0.06, 0.2, 0.12]); ctx.anim.wings.push({ g, sx, flap: 0.35 }); }
+      feet(mat('#ffb030', { rough: 0.5 })); tailTip = V(0, 0.15, -D); break; }
+    case 'macaco': {
+      b.m(body, G.sph, ctx.furM, [0, by, 0], [W, Hh, D]); b.m(body, G.sph, ctx.bellyM, [0, by - Hh * 0.1, D * 0.4], [W * 0.68, Hh * 0.72, D * 0.6]);
+      hy = by + Hh * 0.8 + hr * 0.5; head = b.g(body, [0, hy, D * 0.12]);
+      b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr, hr * 0.92, hr * 0.92]);
+      for (const sx of [1, -1]) b.m(head, G.sph, ctx.bellyM, [sx * hr * 0.27, hr * 0.06, hr * 0.5], [hr * 0.4, hr * 0.46, hr * 0.45]);
+      b.m(head, G.sph, ctx.bellyM, [0, -hr * 0.3, hr * 0.5], [hr * 0.55, hr * 0.38, hr * 0.48]);
+      cuteFace(ctx, head, hr, { ey: 0.1, ex: 0.3 }); snout(ctx, head, hr, { len: 0.05, w: 0.01, h: 0.01, y: 0.3, nose: '#5a3a2a' });
+      ears(ctx, head, hr, 'macaco'); arms(ctx.furM, 0.36, 0.065, 0.25); feet(ctx.bellyM);
+      tailTip = tail(ctx, body, V(0, 0.18, -D * 0.9), 'macaco', 1); break; }
+    case 'sapo': {
+      const Wf = W * 1.35; b.m(body, G.sph, ctx.furM, [0, by * 0.62, 0], [Wf, Hh * 0.72, D * 1.15]); b.m(body, G.sph, ctx.bellyM, [0, by * 0.52, D * 0.4], [Wf * 0.78, Hh * 0.55, D * 0.75]);
+      hy = by * 0.62 + Hh * 0.55; head = b.g(body, [0, hy, D * 0.35]); hr = 0.36;
+      b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr * 1.15, hr * 0.78, hr * 0.9]);
+      for (const sx of [1, -1]) b.m(head, G.sph, ctx.furM, [sx * hr * 0.48, hr * 0.5, hr * 0.2], hr * 0.36);
+      cuteFace(ctx, head, hr, { ex: 0.48, ey: 0.55, eye: 1.05, flat: 0.62, yaw: 0.25 });
+      b.m(head, ARC(), mat('#3a2026'), [0, -hr * 0.2, hr * 0.82], [hr * 0.5, hr * 0.3, hr * 0.4], [0.3, 0, Math.PI]).castShadow = false;
+      for (const [sx, ph] of [[1, 0], [-1, Math.PI]]) { const g = b.g(body, [sx * Wf * 0.75, 0.12, -D * 0.2]); b.m(g, G.sph, ctx.furM, [0, 0.04, 0], [0.16, 0.14, 0.22]); b.m(g, G.sph, ctx.furM, [sx * 0.04, -0.08, 0.2], [0.12, 0.04, 0.16]); ctx.anim.legs.push({ g, ph }); }
+      for (const sx of [1, -1]) b.m(body, G.sph, ctx.furM, [sx * Wf * 0.55, 0.06, D * 0.85], [0.08, 0.05, 0.12]);
+      break; }
+    case 'coruja': {
+      b.m(body, G.sph, ctx.furM, [0, by, 0], [W * 1.05, Hh, D * 1.05]); b.m(body, G.sph, ctx.bellyM, [0, by - Hh * 0.1, D * 0.42], [W * 0.7, Hh * 0.75, D * 0.6]);
+      if (!b.sil) for (let i = 0; i < 6; i++) b.m(body, G.cone, ctx.darkM, [(i % 3 - 1) * W * 0.3, by - Hh * 0.05 - Math.floor(i / 3) * Hh * 0.28, D * 0.92], [0.035, 0.05, 0.02], [Math.PI, 0, 0]).castShadow = false;
+      hy = by + Hh * 0.72 + hr * 0.5; head = b.g(body, [0, hy, D * 0.05]);
+      b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr * 1.05, hr * 0.9, hr * 0.92]);
+      for (const sx of [1, -1]) b.m(head, G.sph, ctx.bellyM, [sx * hr * 0.36, hr * 0.02, hr * 0.62], [hr * 0.4, hr * 0.42, hr * 0.3]);
+      cuteFace(ctx, head, hr, { eye: 1.22, ex: 0.36, blush: false }); b.m(head, G.cone, mat('#ffb030', { rough: 0.4 }), [0, -hr * 0.22, hr * 0.92], [hr * 0.09, hr * 0.2, hr * 0.09], [Math.PI / 2 + 0.6, 0, 0]); ctx.nose = [0, -hr * 0.22, hr * 0.98];
+      ears(ctx, head, hr, 'tufo'); cuteWings(ctx, body, V(0, by + Hh * 0.3, -D * 0.1), 'penas', 1.1); feet(mat('#ffb030', { rough: 0.5 }), 0.12, 0.1);
+      break; }
+    case 'golem': {
+      const sm = mat(ctx.c1, { kind: 'pedra', seed: 3, rough: 0.9 });
+      b.m(body, G.sph, sm, [0, by, 0], [W * 1.15, Hh, D * 1.1]); b.m(body, G.sph, mat(ctx.c2, { kind: 'pedra', seed: 5, rough: 0.9 }), [0, by - Hh * 0.1, D * 0.45], [W * 0.75, Hh * 0.7, D * 0.6]);
+      hy = by + Hh * 0.75 + hr * 0.45; head = b.g(body, [0, hy, D * 0.1]); b.m(head, G.sph, sm, [0, 0, 0], [hr, hr * 0.85, hr * 0.9]);
+      cuteFace(ctx, head, hr, { ey: -0.02 }); if (!b.sil) b.m(head, ARC(), mat('#3a2026'), [0, -hr * 0.35, onHead(hr, 0, -hr * 0.35, 0.92)], hr * 0.09, [0.2, 0, Math.PI]).castShadow = false;
+      for (let i = 0; i < 3; i++) b.m(head, G.oct, mat(ctx.glow, { glow: 0.6, rough: 0.2 }), [(i - 1) * hr * 0.32, hr * 0.85, -hr * 0.1], [hr * 0.09, hr * (0.22 + (i === 1 ? 0.1 : 0)), hr * 0.09]);
+      for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 1.05, by + Hh * 0.3, 0], [0, 0, sx * 0.3]); b.m(g, G.sph, sm, [0, -0.2, 0.04], [0.14, 0.24, 0.14]); b.m(g, G.sph, sm, [0, -0.45, 0.08], 0.13); ctx.anim.wings.push({ g, sx, flap: 0.1, slow: true }); }
+      feet(sm, 0.22, 0.2); break; }
+    default: { // dino: tiranossauro bebê
+      b.m(body, G.sph, ctx.furM, [0, by, -0.05], [W, Hh, D * 1.2], [0.25, 0, 0]); b.m(body, G.sph, ctx.bellyM, [0, by - Hh * 0.1, D * 0.4], [W * 0.68, Hh * 0.75, D * 0.6]);
+      hy = by + Hh * 0.75 + hr * 0.45; head = b.g(body, [0, hy, D * 0.4]); b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr, hr * 0.85, hr * 1.05]);
+      cuteFace(ctx, head, hr, { ey: 0.12 }); snout(ctx, head, hr, { len: 0.36, w: 0.42, h: 0.26, m: ctx.furM, y: 0.18 });
+      arms(ctx.furM, 0.14, 0.05, 0.6); feet(ctx.furM, 0.2, 0.22);
+      for (let i = 0; i < 4; i++) b.m(body, G.cone, mat(ctx.c2, { rough: 0.5 }), [0, by + Hh * 0.9 - i * 0.05, -D * 0.2 - i * 0.18], [0.05, 0.1, 0.05], [-0.4, 0, 0]);
+      tailTip = tail(ctx, body, V(0, by - Hh * 0.3, -D * 1.1), 'reptil', 0.9); }
+  }
+  ctx.anim.head = head;
+  collar(ctx, head, V(0, -hr * 0.8, 0), hr * 0.6);
+  return { height: hy + hr * 1.05, head, headR: hr, top: V(0, hr * 0.92, 0), back: [V(0, by + Hh * 0.9, -D * 0.4), V(0, by + Hh * 0.6, -D * 0.8)], backParent: body, tailTip, tailParent: body, footR: Math.max(W, D) * 2.1, chest: V(0, by, D * 0.9), shoulders: [] };
+}
+
+// ---------- aves redondinhas e o morcego ----------
+function buildCuteBird(ctx, kind) {
+  const { b, stage } = ctx; const s = [0.9, 1, 1.1][stage]; const body = b.g(ctx.body);
+  const bat = kind === 'morcego'; const lift = bat ? 0.55 : 0.18; if (bat) ctx.anim.float = lift;
+  const W = 0.3 * s, H = 0.3 * s, D = 0.32 * s; const by = lift + H;
+  b.m(body, G.sph, ctx.furM, [0, by, 0], [W, H, D]); b.m(body, G.sph, ctx.bellyM, [0, by - H * 0.15, D * 0.35], [W * 0.72, H * 0.72, D * 0.6]);
+  const hr = 0.32 * (stage === 0 ? 1.12 : 1); const hy = by + H * 0.7 + hr * 0.5; const head = b.g(body, [0, hy, D * 0.2]); ctx.anim.head = head;
+  b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr, hr * 0.94, hr * 0.94]);
+  cuteFace(ctx, head, hr, { ey: 0.08 });
+  if (bat) { ears(ctx, head, hr, 'morcego'); snout(ctx, head, hr, { cat: true, nose: '#5a3a4a' }); cuteWings(ctx, body, V(0, by + H * 0.3, 0), 'membrana', 0.65 + stage * 0.1); ctx.anim.wings.forEach((w) => { w.flap = 0.5; }); }
+  else {
+    const beakM = mat(kind === 'papagaio' ? '#3a3a42' : '#ffb030', { rough: 0.4 });
+    b.m(head, G.cone, beakM, [0, -hr * 0.12, hr * 0.98], [hr * 0.15, hr * (kind === 'papagaio' ? 0.3 : 0.24), hr * 0.15], [Math.PI / 2 + (kind === 'papagaio' ? 0.7 : 0.1), 0, 0]); ctx.nose = [0, -hr * 0.12, hr * 1.05];
+    if (kind === 'galinha') { for (let i = 0; i < 3; i++) b.m(head, G.sph, mat('#e8322a'), [0, hr * (0.92 + (i === 1 ? 0.08 : 0)), hr * (0.1 - i * 0.15)], [hr * 0.1, hr * 0.16, hr * 0.1]); b.m(head, G.sph, mat('#e8322a'), [0, -hr * 0.4, hr * 0.82], [hr * 0.07, hr * 0.13, hr * 0.06]); }
+    else for (let i = 0; i < 3; i++) b.m(head, G.cone, ctx.darkM, [(i - 1) * hr * 0.12, hr * 0.92, -hr * 0.05], [hr * 0.06, hr * 0.26, hr * 0.06], [-0.4, 0, (i - 1) * 0.4]);
+    for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 0.92, by + H * 0.2, -D * 0.05], [0, 0, sx * 0.2]); b.m(g, G.sph, kind === 'papagaio' ? mat('#e8322a', { rough: 0.7 }) : ctx.furM, [sx * 0.03, -0.04, -0.05], [0.07, 0.2, 0.24], [0.3, 0, 0]); ctx.anim.wings.push({ g, sx, flap: 0.35 }); }
+    const tg = b.g(body, [0, by, -D * 0.9]); for (let i = 0; i < 3; i++) b.m(tg, G.sph, kind === 'papagaio' ? mat('#3a7aff') : ctx.darkM, [(i - 1) * 0.06, 0.04, -0.1], [0.05, 0.03, 0.16], [0.4, (i - 1) * 0.35, 0]); ctx.anim.tails.push(tg);
+    for (const [sx, ph] of [[1, 0], [-1, Math.PI]]) { const g = b.g(body, [sx * W * 0.4, lift + 0.04, 0.02]); b.limb(g, mat('#ffb030'), V(0, 0.06, 0), V(0, -0.1, 0), 0.02); for (const a of [-0.5, 0, 0.5]) b.limb(g, mat('#ffb030'), V(0, -0.12, 0), V(Math.sin(a) * 0.07, -0.13, Math.cos(a) * 0.07), 0.014); ctx.anim.legs.push({ g, ph }); }
+  }
+  collar(ctx, head, V(0, -hr * 0.8, 0), hr * 0.62);
+  return { height: hy + hr, head, headR: hr, top: V(0, hr * 0.92, 0), back: [V(0, by + H * 0.9, -D * 0.3)], backParent: body, tailTip: V(0, by, -D - 0.2), tailParent: body, footR: 0.65, chest: V(0, by, D * 0.9), shoulders: [] };
+}
+// ---------- do mar: golfinho, peixe, tubarão, arraia, água-viva e polvo (flutuando) ----------
+function buildCuteSea(ctx, kind) {
+  const { b, stage } = ctx; const s = [0.85, 1, 1.15][stage]; const body = b.g(ctx.body); ctx.anim.float = 0.5;
+  const y = 0.55; let head = body, hr = 0.4 * s, height = 1.1, tailTip = V(0, y, -0.8);
+  if (kind === 'aguaviva' || kind === 'polvo') {
+    const jelly = kind === 'aguaviva'; ctx.anim.float = 0.7;
+    head = b.g(body, [0, y + 0.35, 0]); hr = 0.42 * s;
+    b.m(head, jelly ? G.dome : G.sph, jelly ? mat(ctx.c1, { op: 0.82, rough: 0.2, glow: 0.25, emis: ctx.c1 }) : ctx.furM, [0, jelly ? -hr * 0.1 : 0, 0], jelly ? [hr * 1.1, hr * 1.05, hr * 1.1] : [hr, hr * 1.02, hr * 0.95]);
+    cuteFace(ctx, head, hr, { ey: jelly ? 0.12 : -0.08 });
+    if (!b.sil && !jelly) for (let i = 0; i < 4; i++) b.m(head, G.sph, ctx.darkM, [Math.cos(i * 1.6) * hr * 0.6, hr * 0.55, -hr * 0.4 + Math.sin(i) * 0.05], hr * 0.08).castShadow = false;
+    ctx.anim.tentacles = [];
+    const n = jelly ? 6 : 8;
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; const g = b.g(head, [Math.cos(a) * hr * 0.55, -hr * (jelly ? 0.1 : 0.6), Math.sin(a) * hr * 0.55]); const pts = jelly ? [V(0, 0, 0), V(0.03, -0.25, 0), V(-0.03, -0.5, 0), V(0, -0.75, 0)] : [V(0, 0, 0), V(Math.cos(a) * 0.12, -0.22, Math.sin(a) * 0.12), V(Math.cos(a) * 0.28, -0.32, Math.sin(a) * 0.28), V(Math.cos(a) * 0.36, -0.22, Math.sin(a) * 0.36)]; b.m(g, taperTube(pts.map((p) => p.multiplyScalar(s)), jelly ? 0.025 : 0.06, jelly ? 0.012 : 0.03), jelly ? mat(ctx.c3, { op: 0.75, glow: 0.4, emis: ctx.c3 }) : ctx.furM); ctx.anim.tentacles.push({ g, ph: i }); }
+    height = y + 0.35 + hr; tailTip = null;
+    collar(ctx, head, V(0, -hr * 0.5, 0), hr * 0.8);
+    return { height, head, headR: hr, top: V(0, hr * 0.95, 0), back: [V(0, y + 0.35 + hr, -0.1)], backParent: body, tailTip, tailParent: body, footR: 0.75 };
+  }
+  const L = (kind === 'tubarao' ? 0.62 : kind === 'golfinho' ? 0.58 : kind === 'arraia' ? 0.4 : 0.38) * s;
+  const Wd = (kind === 'arraia' ? 0.62 : kind === 'peixe' ? 0.26 : 0.32) * s, Ht = (kind === 'arraia' ? 0.12 : kind === 'peixe' ? 0.36 : 0.32) * s;
+  b.m(body, G.sph, ctx.furM, [0, y, 0], [Wd, Ht, L]); b.m(body, G.sph, ctx.bellyM, [0, y - Ht * 0.3, L * 0.1], [Wd * 0.8, Ht * 0.68, L * 0.85]);
+  head = b.g(body, [0, y + Ht * 0.1, L * 0.45]); hr = Ht * 1.05;
+  const face = b.g(head, [0, 0, 0]); cuteFace(ctx, face, Math.max(hr, 0.26), { ex: kind === 'arraia' ? 0.5 : 0.42, ey: kind === 'arraia' ? 0.5 : 0.12, yaw: 0.6, flat: kind === 'arraia' ? 0.5 : 0.9 });
+  if (kind === 'golfinho') { b.m(head, G.sph, ctx.furM, [0, -hr * 0.2, L * 0.7], [Wd * 0.38, Ht * 0.3, L * 0.32]); }
+  if (kind === 'tubarao' && !b.sil) { b.m(head, ARC(), mat('#3a2026'), [0, -hr * 0.4, onHead(hr, 0, -hr * 0.4, 0.98)], hr * 0.22, [0.3, 0, Math.PI]).castShadow = false; for (let i = -2; i <= 2; i++) b.m(head, G.cone, mat('#ffffff'), [i * hr * 0.07, -hr * 0.45, onHead(hr, 0, -hr * 0.45, 0.98) + 0.01], [0.015, 0.03, 0.01], [0, 0, Math.PI]).castShadow = false; }
+  if (kind === 'peixe' && !b.sil) for (const z of [L * 0.3, -L * 0.25]) b.m(body, G.ring, mat('#ffffff', { rough: 0.6 }), [0, y, z], [Wd * 1.01, Ht * 1.01 * Math.sqrt(1 - (z / L) ** 2), 6], [0, Math.PI / 2, 0]).castShadow = false;
+  if (kind !== 'arraia') b.m(body, SHAPES.fin, mat(ctx.c3, { rough: 0.5 }), [0, y + Ht * 0.85, -L * 0.1], [0.3 * s, 0.32 * s, 1], [0, Math.PI / 2, 0]);
+  const tg = b.g(body, [0, y, -L * 0.9]); ctx.anim.tails.push(tg);
+  if (kind === 'arraia') { b.m(tg, taperTube([V(0, 0, 0), V(0, 0, -0.4), V(0.05, 0.05, -0.75)], 0.03, 0.01), ctx.darkM); for (const sx of [1, -1]) { const g = b.g(body, [sx * Wd * 0.6, y, 0]); b.m(g, G.sph, ctx.furM, [sx * Wd * 0.45, 0, 0], [Wd * 0.62, Ht * 0.5, L * 0.75]); ctx.anim.wings.push({ g, sx, flap: 0.3, slow: true }); } }
+  else { for (const sx of [1, -1]) b.m(tg, G.sph, ctx.furM, [sx * 0.12 * s, kind === 'peixe' ? 0 : 0, -0.12 * s], [0.14 * s, 0.05 * s, 0.1 * s], [0, 0, sx * (kind === 'peixe' ? 1.0 : 0.15)]); for (const sx of [1, -1]) { const g = b.g(body, [sx * Wd * 0.85, y - Ht * 0.3, L * 0.2], [0, 0, sx * 0.6]); b.m(g, G.sph, ctx.furM, [sx * 0.05, -0.02, 0], [0.12 * s, 0.03 * s, 0.08 * s]); ctx.anim.wings.push({ g, sx, flap: 0.25 }); } }
+  collar(ctx, body, V(0, y, L * 0.25), Math.max(Wd, Ht) * 1.05);
+  return { height: y + Ht + 0.3, head, headR: hr, top: V(0, hr * 0.9, -L * 0.2), back: [V(0, y + Ht, 0), V(0, y + Ht * 0.9, -L * 0.4)], backParent: body, tailTip: V(0, y, -L - 0.15), tailParent: body, footR: Math.max(L, Wd) * 1.4 };
+}
+// ---------- cobrinha enrolada ----------
+function buildCuteSnake(ctx) {
+  const { b, stage } = ctx; const s = [0.85, 1, 1.12][stage]; const body = b.g(ctx.body); const n = 13;
+  for (let i = 0; i < n; i++) { const k = i / n; const a = k * Math.PI * 3.2; const r = 0.34 * (1 - k * 0.45) * s; const rr = (0.15 - k * 0.06) * s; b.m(body, G.sph, i % 3 === 1 ? ctx.bellyM : ctx.furM, [Math.cos(a) * r, rr + k * 0.22, Math.sin(a) * r - 0.05], rr * 1.15); }
+  const hr = 0.3 * s; const head = b.g(body, [0, 0.62 * s, 0.18]); ctx.anim.head = head;
+  b.m(head, G.sph, ctx.furM, [0, 0, 0], [hr * 1.05, hr * 0.88, hr]); b.m(body, G.sph, ctx.furM, [0, 0.42 * s, 0.08], [0.12 * s, 0.2 * s, 0.12 * s]);
+  cuteFace(ctx, head, hr, { ey: 0.1 }); if (!b.sil) { b.m(head, ARC(), mat('#3a2026'), [0, -hr * 0.3, onHead(hr, 0, -hr * 0.3, 0.96)], hr * 0.12, [0.2, 0, Math.PI]).castShadow = false; b.m(head, G.cone, mat('#ff5a7a'), [0, -hr * 0.42, hr * 0.95], [0.02, 0.08, 0.01], [Math.PI / 2 + 0.6, 0, 0]).castShadow = false; }
+  ctx.nose = [0, 0, hr];
+  collar(ctx, head, V(0, -hr * 0.75, 0), hr * 0.6);
+  return { height: 0.62 * s + hr, head, headR: hr, top: V(0, hr * 0.9, 0), back: [V(0.25, 0.35, -0.1), V(-0.2, 0.3, -0.15)], backParent: body, tailTip: null, tailParent: body, footR: 0.6 };
+}
+// ---------- insetinhos: joaninha, borboleta e caranguejo ----------
+function buildCuteBug(ctx, kind) {
+  const { b, stage } = ctx; const s = [0.85, 1, 1.12][stage]; const body = b.g(ctx.body);
+  if (kind === 'mariposa') { // borboleta
+    ctx.anim.float = 0.55; const y = 0.55;
+    b.m(body, G.sph, ctx.darkM, [0, y, -0.05], [0.1 * s, 0.1 * s, 0.3 * s]); const hr = 0.24 * s; const head = b.g(body, [0, y + 0.05, 0.28 * s]); b.m(head, G.sph, ctx.furM, [0, 0, 0], hr);
+    cuteFace(ctx, head, hr, {}); for (const sx of [1, -1]) b.limb(head, ctx.darkM, V(sx * hr * 0.3, hr * 0.8, 0), V(sx * hr * 0.7, hr * 1.6, -hr * 0.2), 0.012);
+    for (const sx of [1, -1]) { const g = b.g(body, [sx * 0.06, y + 0.05, 0], [0, 0, sx * 0.55]); const wm = mat(ctx.c1, { rough: 0.5, glow: 0.15, emis: ctx.c1 }); b.m(g, SHAPES.mothWing, wm, [0, 0, 0], [sx * 0.55 * s, 0.55 * s, 1], [-Math.PI / 2 + 0.2, 0, 0]); b.m(g, SHAPES.mothWing2, mat(ctx.c3, { rough: 0.5 }), [0, 0, 0], [sx * 0.5 * s, 0.5 * s, 1], [-Math.PI / 2 + 0.2, 0, 0]); if (!b.sil) b.m(g, G.sph, mat('#ffffff'), [sx * 0.32 * s, 0.03, 0.12 * s], [0.06 * s, 0.01, 0.06 * s]).castShadow = false; ctx.anim.wings.push({ g, sx, axisZ: false, flap: 0.6 }); }
+    return { height: y + 0.4, head, headR: hr, top: V(0, hr * 0.9, 0), back: [V(0, y + 0.1, -0.1)], backParent: body, tailTip: null, tailParent: body, footR: 0.6 };
+  }
+  const crab = kind === 'escorpiao'; const y = 0.24 * s; const W = (crab ? 0.42 : 0.34) * s, H = (crab ? 0.2 : 0.26) * s, D = (crab ? 0.3 : 0.38) * s;
+  b.m(body, crab ? G.sph : G.dome, ctx.furM, [0, crab ? y : y - 0.04, 0], [W, H, D]);
+  if (!crab && !b.sil) { b.m(body, G.box, ctx.darkM, [0, y + H * 0.45, 0], [0.012, 0.02, D * 1.9]).castShadow = false; for (let i = 0; i < 6; i++) { const a = i * 1.1 + 0.4, r = 0.55; b.m(body, G.sph, mat('#1a1a1e'), [Math.cos(a) * W * r * (i % 2 ? 1 : -1), y + H * 0.55, Math.sin(a) * D * 0.5], [0.05 * s, 0.02 * s, 0.05 * s]).castShadow = false; } }
+  const hr = (crab ? 0.2 : 0.22) * s; const head = b.g(body, [0, y + (crab ? H * 0.5 : 0.02), D * (crab ? 0.6 : 0.85)]);
+  if (crab) { for (const sx of [1, -1]) { b.limb(body, ctx.furM, V(sx * 0.1 * s, y + H * 0.5, D * 0.6), V(sx * 0.12 * s, y + H + 0.16 * s, D * 0.7), 0.025); } const eh = b.g(body, [0, y + H + 0.16 * s, D * 0.7]); cuteFace(ctx, eh, hr, { ex: 0.6, ey: 0, flat: 0.2, blush: false }); b.m(head, ARC(), mat('#3a2026'), [0, -0.02, 0.02], hr * 0.25, [0, 0, Math.PI]).castShadow = false; for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 0.9, y, D * 0.6], [0, 0, 0]); b.m(g, G.sph, ctx.furM, [sx * 0.06, 0.04, 0.12], [0.1 * s, 0.08 * s, 0.12 * s]); b.m(g, G.cone, ctx.furM, [sx * 0.1, 0.06, 0.24], [0.05, 0.12, 0.04], [Math.PI / 2, 0, sx * 0.3]); ctx.anim.wings.push({ g, sx, flap: 0.15, slow: true }); } }
+  else { b.m(head, G.sph, ctx.darkM, [0, 0, 0], [hr, hr * 0.9, hr * 0.9]); cuteFace(ctx, head, hr, { ey: 0 }); for (const sx of [1, -1]) b.limb(head, ctx.darkM, V(sx * hr * 0.3, hr * 0.7, 0), V(sx * hr * 0.7, hr * 1.4, hr * 0.2), 0.012); }
+  for (let i = 0; i < 3; i++) for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 0.8, y * 0.6, D * (0.3 - i * 0.35)]); b.limb(g, ctx.darkM, V(0, 0, 0), V(sx * 0.12, -y * 0.55, 0), 0.02); ctx.anim.legs.push({ g, ph: i + (sx > 0 ? 0 : Math.PI) }); }
+  ctx.anim.head = head;
+  return { height: y + H + (crab ? 0.35 : 0.2), head, headR: hr, top: V(0, hr * 0.9, 0), back: [V(0, y + H, 0)], backParent: body, tailTip: null, tailParent: body, footR: Math.max(W, D) * 1.8 };
+}
+const CUTE_PLAN = { pinguim: 'sit', macaco: 'sit', sapo: 'sit', coruja: 'sit', golem: 'sit', dino: 'sit', passarinho: 'bird', galinha: 'bird', papagaio: 'bird', morcego: 'bird', golfinho: 'sea', peixe: 'sea', tubarao: 'sea', arraia: 'sea', aguaviva: 'sea', polvo: 'sea', serpente: 'snake', enguia: 'snake', besouro: 'bug', mariposa: 'bug', escorpiao: 'bug' };
+function buildCute(ctx, kind) {
+  const plan = CUTE_PLAN[kind] || 'quad';
+  if (plan === 'sit') return buildCuteSit(ctx, kind);
+  if (plan === 'bird') return buildCuteBird(ctx, kind);
+  if (plan === 'sea') return buildCuteSea(ctx, kind);
+  if (plan === 'snake') return buildCuteSnake(ctx);
+  if (plan === 'bug') return buildCuteBug(ctx, kind);
+  return buildCuteQuad(ctx, QK[kind] || QK.gato);
 }
 
 // ---------- olhos (menores, com pálpebra: olhar decidido) ----------
@@ -783,6 +1176,39 @@ function costume(ctx, R, kind) {
   }
 }
 
+// ---------- roupinhas que o jogador escolhe (cabeça, rosto e pescoço, com cor) ----------
+function wardrobe(ctx, R, roupa) {
+  const { b } = ctx; const head = R.head, hr = R.headR; const t = hr * 0.86;
+  const E = ctx.eyeAt && ctx.eyeAt.head === head ? ctx.eyeAt : { x: hr * 0.36, y: hr * 0.04, z: hr * 0.85, r: hr };
+  const m = (c, o = {}) => mat(c, { rough: 0.5, ...o });
+  const cab = roupa.cabeca, ros = roupa.rosto, pes = roupa.pescoco;
+  if (cab?.k) { const c = cab.cor || '#e2403a';
+    switch (cab.k) {
+      case 'coroa': { const g = b.g(head, [0, t, 0], [-0.15, 0, 0]); const gm = m('#ffd34d', { metal: 0.7, rough: 0.25 }); b.m(g, G.cyl, gm, [0, 0.02, 0], [hr * 0.48, hr * 0.16, hr * 0.48]); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; b.m(g, G.cone, gm, [Math.cos(a) * hr * 0.44, hr * 0.16, Math.sin(a) * hr * 0.44], [hr * 0.08, hr * 0.18, hr * 0.08]); b.m(g, G.sph, m(c, { glow: 0.3, emis: c }), [Math.cos(a) * hr * 0.49, hr * 0.03, Math.sin(a) * hr * 0.49], hr * 0.045); } break; }
+      case 'laco': { const g = b.g(head, [hr * 0.38, t * 0.95, hr * 0.1], [0, 0, -0.35]); for (const sx of [1, -1]) b.m(g, G.sph, m(c), [sx * hr * 0.17, 0, 0], [hr * 0.18, hr * 0.12, hr * 0.06], [0, 0, sx * 0.4]); b.m(g, G.sph, m(shade(c, 0, 0, -0.15)), [0, 0, 0.01], hr * 0.07); break; }
+      case 'bone': { const g = b.g(head, [0, t * 0.62, 0], [-0.3, 0, 0]); b.m(g, G.dome, m(c), [0, 0, 0], [hr * 0.82, hr * 0.62, hr * 0.84]); b.m(g, G.sph, m(c), [0, hr * 0.05, hr * 0.82], [hr * 0.5, hr * 0.05, hr * 0.38], [0.25, 0, 0]); b.m(g, G.sph, m('#ffffff'), [0, hr * 0.6, 0], hr * 0.07); break; }
+      case 'palha': { const g = b.g(head, [0, t * 0.78, 0], [-0.15, 0, 0]); const pm = m('#e8c46a', { rough: 0.9 }); b.m(g, G.cyl, pm, [0, 0, 0], [hr * 1.2, hr * 0.04, hr * 1.2]); b.m(g, G.cyl, pm, [0, hr * 0.17, 0], [hr * 0.6, hr * 0.32, hr * 0.6]); b.m(g, G.cyl, m(c), [0, hr * 0.06, 0], [hr * 0.62, hr * 0.08, hr * 0.62]); break; }
+      case 'tiara': { const g = b.g(head, [0, t * 0.72, 0], [-0.2, 0, 0]); for (let i = 0; i < 7; i++) { const a = Math.PI * (0.1 + i * 0.8 / 6); const p = [Math.cos(a) * hr * 0.62, Math.sin(a) * hr * 0.1, Math.sin(a) * hr * 0.42]; b.m(g, G.sph, m(i % 2 ? c : '#ffffff'), p, hr * 0.1); b.m(g, G.sph, m('#ffd34d'), [p[0], p[1] + hr * 0.02, p[2] + hr * 0.06], hr * 0.035); } break; }
+      case 'cartola': { const g = b.g(head, [0, t * 0.85, 0], [-0.12, 0, 0.12]); b.m(g, G.cyl, m('#2b2f3a'), [0, 0, 0], [hr * 0.75, hr * 0.04, hr * 0.75]); b.m(g, G.cyl, m('#2b2f3a'), [0, hr * 0.32, 0], [hr * 0.45, hr * 0.62, hr * 0.45]); b.m(g, G.cyl, m(c), [0, hr * 0.08, 0], [hr * 0.46, hr * 0.12, hr * 0.46]); break; }
+      case 'festa': { const g = b.g(head, [hr * 0.15, t * 0.92, 0], [-0.15, 0, -0.2]); b.m(g, G.cone, m(c), [0, hr * 0.3, 0], [hr * 0.32, hr * 0.62, hr * 0.32]); for (let i = 0; i < 3; i++) b.m(g, G.ring, m('#ffffff'), [0, hr * (0.12 + i * 0.16), 0], [hr * (0.27 - i * 0.07), hr * (0.27 - i * 0.07), 2], [Math.PI / 2, 0, 0]); b.m(g, G.sph, m('#ffd34d'), [0, hr * 0.64, 0], hr * 0.08); break; }
+    } }
+  if (ros?.k) { const fm = m(ros.cor || '#2b2f3a', { rough: 0.3 });
+    for (const sx of [1, -1]) {
+      const p = [sx * E.x, E.y, E.z + hr * 0.08];
+      if (ros.k === 'coracao') b.m(head, SHAPES.star ? G.sph : G.sph, m('#ff5a8a', { op: 0.85, rough: 0.2 }), p, [E.r * 0.24, E.r * 0.22, hr * 0.02]).castShadow = false;
+      else b.m(head, G.sph, ros.k === 'sol' ? m('#141820', { rough: 0.1, metal: 0.3, op: 0.92 }) : m('#dff0ff', { op: 0.25, rough: 0.05 }), p, [E.r * 0.24, E.r * 0.22, hr * 0.02]).castShadow = false;
+      b.m(head, G.ring, fm, p, [E.r * 0.25, E.r * 0.23, 3]).castShadow = false;
+    }
+    b.limb(head, fm, V(-E.x * 0.55, E.y + hr * 0.02, E.z + hr * 0.1), V(E.x * 0.55, E.y + hr * 0.02, E.z + hr * 0.1), hr * 0.018);
+  }
+  if (pes?.k) { const c = pes.cor || '#e2403a'; const ny = -hr * 0.82;
+    switch (pes.k) {
+      case 'gravata': { const g = b.g(head, [0, ny, hr * 0.62]); for (const sx of [1, -1]) b.m(g, G.cone, m(c), [sx * hr * 0.12, 0, 0], [hr * 0.1, hr * 0.16, hr * 0.06], [0, 0, sx * Math.PI / 2]); b.m(g, G.sph, m(shade(c, 0, 0, -0.15)), [0, 0, 0.01], hr * 0.06); break; }
+      case 'cachecol': { b.m(head, G.ring, m(c, { rough: 0.85 }), [0, ny + hr * 0.05, 0], [hr * 0.66, hr * 0.66, 5], [Math.PI / 2, 0, 0]).castShadow = false; b.m(head, G.box, m(c, { rough: 0.85 }), [hr * 0.3, ny - hr * 0.2, hr * 0.5], [hr * 0.2, hr * 0.4, hr * 0.06], [0.2, 0, 0.15]); break; }
+      case 'coleira': { b.m(head, G.ring, m(c), [0, ny + hr * 0.05, 0], [hr * 0.64, hr * 0.64, 3], [Math.PI / 2, 0, 0]).castShadow = false; b.m(head, G.sph, m('#ffd34d', { metal: 0.7, rough: 0.25 }), [0, ny - hr * 0.08, hr * 0.64], hr * 0.1); break; }
+      case 'bandana': { b.m(head, G.cone, m(c, { rough: 0.8 }), [0, ny - hr * 0.05, hr * 0.42], [hr * 0.5, hr * 0.42, hr * 0.1], [Math.PI + 0.35, 0, 0]).castShadow = false; break; }
+    } }
+}
 // ---------- animação ----------
 function controller(ctx, plan) {
   const A = ctx.anim; const ph = Math.random() * 10;

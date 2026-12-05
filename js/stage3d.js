@@ -343,7 +343,7 @@ function makeTrap(b, parent, kind, pos, npc) {
 }
 
 // ======================= VITRINE =======================
-export function showcaseScene(spId, shiny) {
+export function showcaseScene(spId, shiny, roupa0 = null) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   lights(scene, { sky: '#dfe8ff', ground: '#4a4458', sunI: 2.4, hemiI: 1.0, radius: 4 });
@@ -355,13 +355,13 @@ export function showcaseScene(spId, shiny) {
   let creature = null, bursts = [], spin = 0.5;
   const sparks = makeSparkles(scene, 20, 2.6, ['#ffffff', '#7df9ff', '#ffe08a']);
   const look = new THREE.Vector3();
-  function set(id, sh) {
+  function set(id, sh, roupa = roupa0) {
     if (creature) scene.remove(creature);
-    creature = buildCreature({ sp: id }, { shiny: sh }); scene.add(creature);
+    creature = buildCreature({ sp: id }, { shiny: sh, roupa }); scene.add(creature);
     creature.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(creature); const sz = bb.getSize(V(0, 0, 0)); const R = Math.max(1.4, sz.x, sz.y, sz.z);
     look.set(0, -R * 0.05, 0); camera.position.set(0, R * 0.8 + 0.6, R * 2.3 + 2.4); camera.lookAt(look);
   }
-  set(spId, shiny);
+  set(spId, shiny, roupa0);
   return {
     scene, camera, set,
     get creature() { return creature; },
@@ -383,8 +383,8 @@ export function showcaseScene(spId, shiny) {
 // ======================= FIGURINHAS (miniaturas) =======================
 let thumbR = null, thumbScene = null, thumbCam = null;
 const thumbCache = new Map();
-export function thumb(spId, { silhouette = false, shiny = false, size = 192, npc = null } = {}) {
-  const key = `${npc ? 'npc' + npc.arch + npc.chapeu : spId}|${silhouette}|${shiny}|${size}`;
+export function thumb(spId, { silhouette = false, shiny = false, size = 192, npc = null, roupa = null } = {}) {
+  const key = `${npc ? 'npc' + npc.arch + npc.chapeu : spId}|${silhouette}|${shiny}|${size}|${roupa ? JSON.stringify(roupa) : ''}`;
   if (thumbCache.has(key)) return thumbCache.get(key);
   if (!thumbR) {
     const c = document.createElement('canvas');
@@ -396,7 +396,7 @@ export function thumb(spId, { silhouette = false, shiny = false, size = 192, npc
     thumbCam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
   }
   thumbR.setPixelRatio(1); thumbR.setSize(size, size, false);
-  const c = npc ? buildCreature({ npc }) : buildCreature({ sp: spId }, { silhouette, shiny });
+  const c = npc ? buildCreature({ npc }) : buildCreature({ sp: spId }, { silhouette, shiny, roupa });
   c.rotation.y = 0.6; c.userData.ctrl.update(0.3, 0.016); thumbScene.add(c);
   c.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(c); const sz = bb.getSize(V(0, 0, 0)), ct = bb.getCenter(V(0, 0, 0));
   const R = Math.max(sz.x, sz.y, sz.z) * 0.6; const d = R / Math.tan(15 * Math.PI / 180);

@@ -2,8 +2,8 @@
 // automático (plantação, corte, mineração, forno), base (bancada e construções),
 // evolução, pedidos, resgates, presente do dia e Fusão do Trovão.
 import { ITEMS, RARITIES, RARITY_ORDER, FAMILIES, SPECIES, RECIPE_INDEX, recipeKey, REGIONS, EL_ITEMS,
-  EVOLVE_AT, EVOLVE_COST, ACHIEVEMENTS, ELEMENT_ORDER, skillsOf, yieldOf, BUILDINGS, CROPS, CRAFTS, SKILLS, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, SPECIAL_ITEM, COOKS } from './data.js';
-import { zoneResources, neighbors, insideOpen, MAX_ZONES, NPC_SPOT, ZONE_ORDER, pondsOf } from './world.js';
+  EVOLVE_AT, EVOLVE_COST, ACHIEVEMENTS, ITEM_ARCH, GUIDE_SPECIES, ELEMENT_ORDER, skillsOf, yieldOf, BUILDINGS, CROPS, CRAFTS, SKILLS, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, SPECIAL_ITEM, COOKS } from './data.js';
+import { zoneResources, neighbors, insideOpen, MAX_ZONES, NPC_SPOT, ZONE_ORDER, pondsOf, resVariant } from './world.js';
 import { themeOn, THEMES } from './season.js';
 import { defaultKid, guessGender, fitGender } from './kidlook.js';
 
@@ -93,7 +93,7 @@ const notify = (a) => S.avisos.push(a);
 export const takeNotices = () => S.avisos.splice(0);
 
 // ---------- itens, moedas e níveis ----------
-export const FOOD_IDS = ['fruta', 'morango', 'cenoura', 'alface', 'tomate', 'espetinho', 'mingau', 'torta', 'racao'];
+export const FOOD_IDS = ['fruta', 'peixe', 'camarao', 'morango', 'cenoura', 'alface', 'tomate', 'espetinho', 'mingau', 'torta', 'racao'];
 export const isFood = (id) => FOOD_IDS.includes(id);
 const troughs = () => REGIONS.map((r) => S.regioes[r.id]?.obras.find((o) => o.tipo === 'comedouro')).filter(Boolean);
 // quanto você tem de um item: a mochila e, se for comida, o que está guardado nos comedouros
@@ -125,6 +125,17 @@ export const fusaoLiberada = () => S.nivel >= 6;
 export const sp = (a) => SPECIES[a.sp];
 export const fam = (a) => FAMILIES[SPECIES[a.sp].fam];
 export const amigoXpNeed = (a) => 4 + a.nivel * 2;
+// jogar com o personagem ou com um bicho (o "líder", que anda e faz tudo no lugar do personagem)
+export const playsAsPet = () => S.jogador === 'bicho';
+export const playsWithKid = () => S.jogador === 'boneco';
+export const playsDirect = () => !S.jogador || S.jogador === 'nenhum'; // padrão: sem ninguém andando, toque direto
+export function avatarPet() {
+  if (!playsAsPet()) return null;
+  const a = S.amigos.find((x) => x.uid === S.lider) || S.amigos[0];
+  return a ? { uid: a.uid, sp: a.sp, shiny: !!a.shiny, roupa: a.roupa || null, nome: a.apelido || SPECIES[a.sp].nome } : { uid: 0, sp: GUIDE_SPECIES, shiny: false, nome: 'Raiozinho' };
+}
+export function setRoupa(a, roupa) { a.roupa = roupa && Object.values(roupa).some((v) => v?.k) ? roupa : null; save(); }
+export function setPlayer(modo, uid) { S.jogador = modo; if (uid != null) S.lider = uid; save(); }
 export const nomeDe = (a) => a.apelido || SPECIES[a.sp].nome;
 export const busy = (a, t = now()) => (a.ocupadoAte || 0) > t;
 export const skillLevel = (a, id) => (skillsOf(a.sp).find((s) => s.id === id)?.nivel || 0);
@@ -157,6 +168,27 @@ export function canEvolve(a) {
   if (!a.evoOk?.[s]) return { ok: false, motivo: 'Complete a missão de evolução dele (no painel de Missões)', missao: true };
   if (S.brilho < EVOLVE_COST[s]) return { ok: false, motivo: `Precisa de ${EVOLVE_COST[s]} Cristal de Evolução` };
   return { ok: true, custo: EVOLVE_COST[s] };
+}
+// o que falta para evoluir: nível, a missão (itens) e o Cristal de Evolução
+export function evoNeeds(a) {
+  const st = SPECIES[a.sp].stage; const I = EL_ITEMS[SPECIES[a.sp].el] || EL_ITEMS.cosmo;
+  return st === 0 ? { [I.comum]: 4, fruta: 3, madeira: 2 } : { [I.incomum]: 2, [I.comum]: 5, barra: 2, fruta: 4 };
+}
+export function evoPlan(a) {
+  const st = SPECIES[a.sp].stage; if (st >= 2) return null;
+  const need = EVOLVE_AT[st], cost = EVOLVE_COST[st];
+  const row = ([id, n]) => ({ id, n, tem: count(id), ok: count(id) >= n });
+  const rows = Object.entries(evoNeeds(a)).map(row);
+  const evo = CRAFTS.find((c) => c.dá === 'brilho');
+  const craftRows = Object.entries(evo.custo).map(row);
+  return { st, need, cost, lvlOk: a.nivel >= need, misOk: !!a.evoOk?.[st], rows, itensOk: rows.every((r) => r.ok), cristal: S.brilho, cristalOk: S.brilho >= cost,
+    craftId: evo.id, craftRows, craftOk: !!S.base.bancada && craftRows.every((r) => r.ok), bancada: !!S.base.bancada, ok: canEvolve(a).ok };
+}
+// entregar os itens da missão de evolução direto pela ficha do bicho
+export function deliverEvo(a) {
+  const st = SPECIES[a.sp].stage; if (st >= 2 || a.nivel < EVOLVE_AT[st] || a.evoOk?.[st]) return null;
+  fillMissions(); const m = missions().find((x) => x.tipo === 'evolucao' && x.uid === a.uid && x.stage === st);
+  return m ? completeMission(m.id) : null;
 }
 export function evolve(a) {
   const c = canEvolve(a); if (!c.ok) return null;
@@ -201,36 +233,58 @@ function recipeFam(items) {
 }
 // a mistura tem o item da época de agora? então sai um bicho de época
 export const seasonalMix = (items) => { const t = themeOn(); return t && items.some((id) => ITEMS[id].tema === t) ? t : null; };
+// ---------- tipos da Forja: cada tipo de bicho só aceita os itens do tipo dele + os comuns ----------
+// (itens de época entram em qualquer tipo, mas só durante a época)
+export const forgeItemFits = (id, tipo) => { const it = ITEMS[id]; if (!it) return false; if (it.tema && it.tema === themeOn()) return true; return !it.el || it.el === tipo; };
+export const isForgeCommon = (id) => { const it = ITEMS[id]; return !!it && !it.el && !it.tema; };
+export function forgeCheck(items) {
+  const els = [...new Set(items.map((id) => ITEMS[id].el).filter(Boolean))];
+  if (els.length > 1) return { ok: false, motivo: 'Use itens de um tipo só' };
+  const tema = seasonalMix(items);
+  if (!els.length && !tema) return { ok: false, motivo: 'Coloque pelo menos 1 item do tipo escolhido', falta: true };
+  return { ok: true, el: els[0] || null, tema };
+}
 export function previewMix(items) {
+  const chk = forgeCheck(items); if (!chk.ok) return { invalido: true, ...chk };
   const f = recipeFam(items);
-  return f !== undefined ? { exato: true, fam: f } : { exato: false, chances: rarityChances(items), tema: seasonalMix(items) };
+  return f !== undefined ? { exato: true, fam: f } : { exato: false, chances: rarityChances(items), tema: chk.tema, el: chk.el };
 }
 export function mix(items) {
   if (items.length < FORGE_MIN || items.length > nestSlots()) return null;
+  const chk = forgeCheck(items); if (!chk.ok) return null;
   const need = {}; for (const id of items) need[id] = (need[id] || 0) + 1;
   for (const id in need) if (!has(id, need[id])) return null;
   for (const id in need) useItem(id, need[id]);
   let famId = recipeFam(items);
   const exato = famId !== undefined;
-  if (!exato) { const tema = seasonalMix(items); famId = tema ? rollSeasonal(items, tema) : rollFamily(items); }
+  if (!exato) famId = chk.tema ? rollSeasonal(items, chk.tema, chk.el) : rollFamily(items, chk.el);
   const shiny = rnd() < (items.includes('runa') ? 1 / 18 : 1 / 40);
   const res = createAmigo(famId * 3, shiny);
   if (S.tutorial < 2) S.tutorial = 2;
   save();
   return { ...res, exato, fam: FAMILIES[famId] };
 }
-function rollSeasonal(items, tema) {
-  const rar = weighted(Object.entries(rarityChances(items)).map(([k, v]) => [Math.min(2, RARITY_ORDER.indexOf(k)), v]));
-  const c = FAMILIES.filter((f) => f.tema === tema);
-  return (c.find((f) => RARITY_ORDER.indexOf(f.rar) === rar) || c[0]).id;
+// a mistura escolhe o animal: cada combinação tem o "seu" bicho preferido (sai mais vezes),
+// e itens como madeira, fruta e ferro puxam para animais que combinam com eles
+function comboHash(items) { const k = [...items].sort().join('+'); let h = 2166136261; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function pickByMix(cands, items) {
+  if (cands.length === 1) return cands[0];
+  const fav = cands[comboHash(items) % cands.length];
+  return weighted(cands.map((f) => [f, 1 + (f === fav ? 5 : 0) + items.reduce((t, id) => t + ((ITEM_ARCH[id] || []).includes(f.arch) ? 2.5 : 0), 0)]));
 }
-function rollFamily(items) {
+function rollSeasonal(items, tema, el) {
+  const rar = weighted(Object.entries(rarityChances(items)).map(([k, v]) => [Math.min(2, RARITY_ORDER.indexOf(k)), v]));
+  const all = FAMILIES.filter((f) => f.tema === tema); const byEl = el ? all.filter((f) => f.el === el) : []; const c = byEl.length ? byEl : all;
+  const same = c.filter((f) => RARITY_ORDER.indexOf(f.rar) === rar);
+  return pickByMix(same.length ? same : c, items).id;
+}
+function rollFamily(items, el) {
   let rar = weighted(Object.entries(rarityChances(items)));
   while (!rarityOpen(rar)) rar = RARITY_ORDER[RARITY_ORDER.indexOf(rar) - 1];
-  const el = weighted(Object.entries(elementChances(items)));
+  el ||= weighted(Object.entries(elementChances(items)));
   for (let i = RARITY_ORDER.indexOf(rar); i >= 0; i--) {
     const c = FAMILIES.filter((f) => f.el === el && f.rar === RARITY_ORDER[i] && !f.fusao && !f.tema);
-    if (c.length) return pick(c).id;
+    if (c.length) return pickByMix(c, items).id;
   }
   return pick(FAMILIES.filter((f) => f.el === el && !f.fusao && !f.tema)).id;
 }
@@ -451,9 +505,15 @@ function regionDrop(rid, a) {
 }
 const frostBonus = (rid) => (amigosEm(rid).some((x) => skillLevel(x, 'congelar') > 0) ? 1 : 0);
 // o que sai de cada recurso (o jogador tira um pouco; companheiro tira pela raridade)
-function resourceLoot(rid, tipo, n, mineLvl = 0) {
+function resourceLoot(rid, tipo, n, mineLvl = 0, v = tipo) {
   const out = [];
   const I = EL_ITEMS[regionById(rid).el];
+  // os recursos de cada ambiente dão coisas diferentes
+  if (v === 'areia') { for (let i = 0; i <= n; i++) out.push('seixo'); if (rnd() < 0.5) out.push(I.comum); if (rnd() < 0.15) out.push('coral'); return out; }
+  if (v === 'bau') { S.moedas += 6 + n * 3; out.push('ferro', 'barra'); if (rnd() < 0.6) out.push('gema'); if (rnd() < 0.15) out.push(I.raro); return out; }
+  if (v === 'barco') { out.push('madeira'); if (rnd() < 0.5) out.push('peixe'); if (rnd() < 0.5) out.push(I.comum); if (rnd() < 0.25) out.push('camarao'); return out; }
+  if (v === 'coqueiro' || v === 'cacto') { for (let i = 0; i < n + 1; i++) out.push('madeira'); out.push('fruta'); return out; }
+  if (['fossil', 'bloco_gelo', 'cristal', 'meteoro'].includes(v)) { for (let i = 0; i < n; i++) out.push('ferro'); if (rnd() < (v === 'cristal' ? 0.45 : v === 'fossil' ? 0.18 : 0.12)) out.push('gema'); if (rnd() < 0.35) out.push(I.incomum); return out; }
   if (tipo === 'arvore') { for (let i = 0; i < n + 1; i++) out.push('madeira'); if (rnd() < 0.15) out.push(I.comum); }
   if (tipo === 'rocha') { for (let i = 0; i < n; i++) out.push('ferro'); if (rnd() < 0.45) out.push('seixo'); if (rnd() < 0.05 + mineLvl * 0.02) out.push('gema'); }
   if (tipo === 'arbusto') { for (let i = 0; i < n; i++) out.push('fruta'); if (rnd() < 0.5) out.push(I.comum); const T = themeItem(); if (T && rnd() < 0.25) out.push(T); }
@@ -469,7 +529,7 @@ function completeTask(a, rid) {
     case 'fundir': bagPush(a, 'barra', 1 + (n >= 3 ? 1 : 0)); break;
     case 'cortar': case 'minerar': case 'catar': {
       const tipo = t.tipo === 'cortar' ? 'arvore' : t.tipo === 'minerar' ? 'rocha' : 'arbusto';
-      if (node && node.livre <= t.fim) { node.livre = t.fim + RESPAWN; for (const it of resourceLoot(rid, tipo, n, skillLevel(a, 'minerar'))) bagPush(a, it, 1); }
+      if (node && node.livre <= t.fim) { node.livre = t.fim + RESPAWN; for (const it of resourceLoot(rid, tipo, n, skillLevel(a, 'minerar'), resVariant(regionById(rid).el, tipo, t.alvo))) bagPush(a, it, 1); }
       break; }
     case 'explorar': for (let i = 0; i < n; i++) if (!bagFull(a)) a.bolsa.push(regionDrop(rid, a)); break;
   }
@@ -538,7 +598,7 @@ export function playerGather(rid, id) {
   if (st.livre > now()) return { erro: `Volta a crescer em ${Math.ceil((st.livre - now()) / 60000)} min.` };
   if (st.por) { const who = S.amigos.find((x) => x.uid === st.por); if (who) { releaseTask(who); who.task = null; } st.por = 0; }
   st.livre = now() + RESPAWN; spend(rid, 4);
-  const got = resourceLoot(rid, res.tipo, 1);
+  const got = resourceLoot(rid, res.tipo, 1, 0, resVariant(regionById(rid).el, res.tipo, res.id));
   let cesta = 0; for (const it of got) { if (isFood(it)) cesta += storeFood(rid, it, 1); else addItem(it); }
   S.stats.coletas += got.length; addXp(1); addFarmXp(rid, 3); save();
   return { itens: got, cesta };
@@ -556,6 +616,23 @@ export function harvestPlot(rid, uid) {
   lastHarvest = cp.item; addXp(1); addFarmXp(rid, 2); save(); return n;
 }
 export let lastHarvest = 'fruta';
+// ---------- pescar nas lagoinhas (a de lava, no vulcão, não dá) ----------
+export const FISH_WAIT = 2 * 60 * 1000;
+export const canFishIn = (rid) => regionById(rid).el !== 'fogo';
+export const pondKey = (k) => 'pesca:' + k;
+export const pondReady = (rid, k, t = now()) => { const st = S.regioes[rid].rec[pondKey(k)]; return !st || st.livre <= t; };
+export function fish(rid, k, fisgou) {
+  if (!canFishIn(rid) || !pondReady(rid, k)) return null;
+  const T = themeItem();
+  const table = fisgou ? [['peixe', 40], ['camarao', 22], ['palhaco', 12], ['baiacu', 10], ['coral', 8], ['lula', 4], [EL_ITEMS[regionById(rid).el].comum, 8], ['bota', 4]] : [['bota', 50], ['peixe', 30], ['camarao', 20]];
+  if (T && fisgou) table.push([T, 6]);
+  const item = weighted(table); const n = item === 'peixe' && rnd() < 0.3 ? 2 : 1;
+  S.regioes[rid].rec[pondKey(k)] = { livre: now() + FISH_WAIT, por: 0 };
+  if (isFood(item)) storeFood(rid, item, n); else addItem(item, n);
+  if (item === 'bota') S.moedas += 2;
+  spend(rid, 2); addXp(1); addFarmXp(rid, 2); S.stats.peixes = (S.stats.peixes || 0) + n; save();
+  return { item, n };
+}
 export function collectSparkle(rid) {
   const g = S.regioes[rid]; if (g.brilhos <= 0) return null;
   if (g.brilhos === 3) g.brilhoDesde = now();
@@ -846,8 +923,7 @@ export function fillMissions(cur) {
   // evolução: cada bicho que chegou no nível pede ajuda
   for (const a of S.amigos) {
     const st = SPECIES[a.sp].stage; if (st >= 2 || a.nivel < EVOLVE_AT[st] || a.evoOk?.[st] || has((m) => m.tipo === 'evolucao' && m.uid === a.uid)) continue;
-    const I = EL_ITEMS[SPECIES[a.sp].el] || EL_ITEMS.cosmo;
-    const pede = st === 0 ? { [I.comum]: 4, fruta: 3, madeira: 2 } : { [I.incomum]: 2, [I.comum]: 5, barra: 2, fruta: 4 };
+    const pede = evoNeeds(a);
     S.missoes.push({ id: mid(), tipo: 'evolucao', uid: a.uid, stage: st, titulo: `${nomeDe(a)} quer evoluir!`, icone: '🧬', pede, premio: { moedas: 10 + 15 * st, xp: 8 + 6 * st } });
   }
   for (const r of REGIONS) {

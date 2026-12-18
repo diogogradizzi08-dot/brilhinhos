@@ -359,3 +359,16 @@ companheiros, apelidos e o guia Raiozinho nos primeiros passos.
 
 - **O jogo no celular é desenhado como um "tablet pequeno"** (script no `<head>` do index.html): se o lado menor da tela tem menos de 500 px, o `viewport` vira `width=480` em pé ou a largura que dá **500 px de altura** deitado, e o navegador encolhe tudo por igual. Tablet e computador não mudam (o script não toca no viewport). Refaz ao girar o aparelho.
 - Ajustes só para telas baixas/estreitas: regiões do mapa medidas também pela altura (`min(9vw, 13vh)`), tipos da Forja numa fileira que rola, título e balão do guia menores, e a **ficha do bicho ao lado** dele no celular deitado (a câmera desloca o bicho para a esquerda — `sideCard` no `showcaseScene`).
+
+## Rodada 20 — batalha, captura e novidades da fazendinha (pedidos do filho do Diogo)
+
+- **Bichos selvagens** (`js/battle.js`): até 2 por mundo, um novo a cada 3 min, vão embora em 12 min; andam na fazendinha com um "❗" em cima. Tocar perto deles abre a escolha de quem luta (💪 forte contra ele · 😟 fraco).
+- **Atributos**: Vida, Ataque, Defesa e Velocidade — saem do corpo do animal (forte, tanque, rápido, voador, aquático…), da raridade, da forma (Filhote/Jovem/Adulto), do nível, de "genes" fixos de cada bicho e do treino. O nível máximo dos bichos subiu para 30.
+- **Tipos**: cada elemento é forte (×2) contra alguns e fraco (×½) contra outros (`STRONG`/`typeMul`).
+- **Golpes**: Investida + o do elemento; o forte a partir do nível 8 ou Jovem; o especial no Adulto. Golpes fortes descansam 1–2 turnos.
+- **Batalha 3D** (`battleScene` no stage3d): turnos pelo mais rápido, golpe = pulo ou bola de energia na cor do elemento, "Foi super forte!", "Golpe certeiro!". Trocar de bicho, fugir; se cansar, entra outro.
+- **Captura**: o **Disco Estrelado** 🥏 (azul-noite coberto de estrelas brilhantes, borda dourada — desenho pedido pelo filho) e o Disco Supernova 💫 (o dobro). Só com o bicho ainda com vida; quanto menos vida, mais fácil (a chance vira palavra: "Muito fácil!"…"Quase impossível"). Vida zerada = derrotado, sem captura. O capturado entra na equipe no nível dele. Todo mundo ganha 5 discos; mais na 🛠️ Bancada.
+- **Chefes** 👑: um por mundo, forte, não captura; vencer dá Cristal, Runa, 2 Discos Supernova e moedas; volta 20 min depois e mais forte.
+- **Treino** 💪 na ficha: Mel da Vida, Suco de Força, Chá do Escudo, Bala de Vento (Bancada) — +1 no atributo para sempre, até 10 vezes cada.
+- **Caminha** 🛏️ e **Chuveiro Quentinho** 🚿 (construções): os bichos tiram soneca (💤, +experiência) e tomam banho com vapor; depois do banho se arrumam sozinhos e ficam brilhando ✨ (+carinho).
+- **Presente na árvore** 🎁: de 4 em 4 minutos aparece um presente pendurado numa árvore; quem cortar (você ou o bicho) ganha discos, comidas de treino ou frutas.

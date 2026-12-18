@@ -2,6 +2,7 @@
 import * as D from '../js/data.js';
 import * as G from '../js/game.js';
 import * as W from '../js/world.js';
+import * as B from '../js/battle.js';
 import { forceTheme, themeOn } from '../js/season.js';
 let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log('FALHOU:', m); } };
 forceTheme('nenhum');
@@ -164,4 +165,27 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
   G.setState(G.newState()); G.S.nivel = 30; const fe = M.find((f) => f.arch === 'fenix'); for (const id of fe.receita) G.addItem(id, 1);
   const r = G.mix(fe.receita); ok(r && r.exato && r.fam.id === fe.id && D.SPECIES[r.amigo.sp].nome === 'Fenixinha', 'a receita da Fênix forja a Fênix');
   ok(G.discoveredCount() === 1 && G.seasonalCount() === 0, 'mítico conta no Códice, não na época'); }
+// batalha, tipos, treino e captura (rodada 20)
+{ G.setState(G.newState()); ok(G.count('disco') === 5, 'começa com 5 discos');
+  ok(B.typeMul('agua', 'fogo') === 2 && B.typeMul('fogo', 'agua') === 0.5 && B.typeMul('normal', 'pedra') === 1, 'tabela de tipos');
+  const sp = D.FAMILIES.find((f) => f.el === 'fogo' && !f.tema).id * 3; const s5 = B.statsFor(sp, 5, 1), s20 = B.statsFor(sp, 20, 1);
+  ok(s20.hp > s5.hp && s20.atq > s5.atq, 'atributos crescem com o nível'); ok(B.statsFor(sp + 2, 20, 1).atq > s20.atq, 'o Adulto é mais forte');
+  ok(B.movesOf(sp, 1).length === 2 && B.movesOf(sp + 2, 20).length === 4, 'golpes novos com nível e evolução');
+  const a = G.mix(['brasa', 'brasa', 'brasa']).amigo; const atq0 = B.statsOf(a).atq; G.addItem('suco_forca', 1); ok(B.train(a, 'suco_forca') && B.statsOf(a).atq > atq0, 'treino deixa mais forte');
+  ok(!G.forgeItemFits('disco', 'fogo') && !G.forgeItemFits('suco_forca', 'fogo'), 'disco e treino não vão para a Forja');
+  // um selvagem aparece na Floresta e a batalha acontece até o fim
+  const rid = 'floresta'; G.S.selvagemDesde = {}; const nov = B.spawnWilds(rid); ok(nov.length >= 1 && B.wildsIn(rid).length <= B.WILD_MAX, 'bicho selvagem aparece no mundo');
+  a.nivel = 25; let b = B.startBattle(rid, B.wildsIn(rid)[0].id, a.uid); ok(b && b.wild.hp > 0, 'batalha começa');
+  for (let i = 0; i < 40 && !b.fim; i++) B.turn(b, { tipo: 'golpe', id: b.me.moves.find((m) => !(b.me.rec[m] > 0)) });
+  ok(b.fim === 'venceu' && b.log.some((e) => e.tipo === 'golpe' && e.dmg > 0) && !B.wildsIn(rid).some((w) => w.id === b.wildId), 'vence e o bicho sai do mapa');
+  // captura: com o bicho bem fraquinho e muitos discos, uma hora pega e vem para a equipe
+  G.S.selvagemDesde = {}; B.spawnWilds(rid); const w = B.wildsIn(rid)[0]; const n0 = G.S.amigos.length; G.addItem('disco', 30);
+  b = B.startBattle(rid, w.id, a.uid); b.wild.hp = 1; ok(B.catchChance(b) > B.catchChance({ ...b, wild: { ...b.wild, hp: b.wild.max } }), 'com menos vida é mais fácil capturar');
+  for (let i = 0; i < 30 && !b.fim; i++) { B.turn(b, { tipo: 'disco' }); if (!b.fim) b.wild.hp = 1; b.me.hp = b.me.max; }
+  ok(b.fim === 'capturou' && G.S.amigos.length === n0 + 1 && G.S.amigos.at(-1).nivel === b.wild.nivel, 'captura e o bicho entra na equipe no nível dele');
+  const b2 = { ...b, fim: null, wild: { ...b.wild, hp: 0 } }; ok(B.catchChance(b2) === 0, 'com a vida zerada não dá para capturar'); }
+// presente na árvore, caminha e chuveiro
+{ G.setState(G.newState()); const rid = 'floresta'; const id = G.giftTree(rid); ok(id && G.resourcesOf(rid).find((r) => r.id === id)?.tipo === 'arvore', 'aparece presente numa árvore');
+  const out = G.playerGather(rid, id); ok(out.presente && Object.keys(out.presente).length && !G.S.regioes[rid].presente, 'cortar a árvore dá o presente');
+  ok(D.BUILDINGS.cama && D.BUILDINGS.chuveiro, 'caminha e chuveiro existem'); }
 console.log(fail ? `${fail} FALHA(S)` : 'tudo certo');

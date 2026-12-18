@@ -27,6 +27,13 @@ export const ELEMENTS = {
 // Itens: rar = raridade do item (vale "pontos de energia" na Forja).
 export const ITEMS = {
   orvalho:  { nome: 'Gota de Orvalho',  emoji: '💧', el: null,       rar: 'comum' },
+  // batalha (rodada 20): não vão para a Forja (uso)
+  disco:      { nome: 'Disco Estrelado', emoji: '🥏', el: null, rar: 'incomum', uso: 'disco', desc: 'Joga no bicho selvagem para capturar' },
+  disco2:     { nome: 'Disco Supernova', emoji: '💫', el: null, rar: 'raro', uso: 'disco', desc: 'Captura com o dobro de chance' },
+  mel_vida:   { nome: 'Mel da Vida',     emoji: '🍯', el: null, rar: 'incomum', uso: 'treino', desc: '+ Vida para sempre' },
+  suco_forca: { nome: 'Suco de Força',   emoji: '🧃', el: null, rar: 'incomum', uso: 'treino', desc: '+ Ataque para sempre' },
+  cha_escudo: { nome: 'Chá do Escudo',   emoji: '🍵', el: null, rar: 'incomum', uso: 'treino', desc: '+ Defesa para sempre' },
+  bala_vento: { nome: 'Bala de Vento',   emoji: '🍬', el: null, rar: 'incomum', uso: 'treino', desc: '+ Velocidade para sempre' },
   trevo:    { nome: 'Trevo',            emoji: '🍀', el: 'planta',   rar: 'comum' },
   cogumelo: { nome: 'Cogumelo da Mata', emoji: '🍄', el: 'planta',   rar: 'incomum' },
   semente:  { nome: 'Semente Ancestral', emoji: '🌰', el: 'planta',  rar: 'raro' },
@@ -365,6 +372,8 @@ export const BUILDINGS = {
   cerca:     { nome: 'Cerquinha',         icone: '🪵', cat: 'enfeite', desc: 'Um pedaço de cerca. Gire para fazer caminhos!', custo: { madeira: 1 }, r: 0.45 },
   flores:    { nome: 'Jardim de Flores',  icone: '🌷', cat: 'enfeite', desc: 'Flores coloridas que balançam com o vento.', custo: { trevo: 1, orvalho: 1 }, r: 0.6 },
   lanterna:  { nome: 'Lanterna',          icone: '🏮', cat: 'enfeite', desc: 'Um poste que acende sozinho.', custo: { madeira: 1, ferro: 1 }, r: 0.35 },
+  cama:      { nome: 'Caminha',           icone: '🛏️', cat: 'util', desc: 'Caminha fofinha: os bichos vão tirar uma soneca (💤) e acordam mais espertos (+experiência).', custo: { madeira: 3, orvalho: 2 }, r: 0.75, max: 4 },
+  chuveiro:  { nome: 'Chuveiro Quentinho', icone: '🚿', cat: 'util', desc: 'Banho bem quentinho, com vapor! Depois do banho os bichos se arrumam sozinhos e ficam brilhando ✨ (+carinho).', custo: { madeira: 3, ferro: 2, orvalho: 3 }, r: 0.85, max: 1 },
   banco:     { nome: 'Banquinho',         icone: '🪑', cat: 'enfeite', desc: 'Para descansar depois do trabalho.', custo: { madeira: 3 }, r: 0.75 },
   espantalho:{ nome: 'Espantalho',        icone: '👒', cat: 'enfeite', desc: 'Um espantalho sorridente que cuida da plantação.', custo: { madeira: 2, fruta: 1 }, r: 0.5 },
   balanco:   { nome: 'Balanço',           icone: '🎠', cat: 'enfeite', desc: 'Um balanço de madeira! Os bichos adoram.', custo: { madeira: 4, ferro: 1 }, r: 1.1, nivel: 3 },
@@ -387,6 +396,12 @@ export const CRAFTS = [
   { id: 'coroa', nome: 'Coroa do Trovão', icone: '👑', desc: 'Ingrediente lendário da Forja', custo: { barra: 6, runa: 1, gema: 1 }, dá: 'coroa' },
   { id: 'racao', nome: 'Ração Turbo', icone: '🥗', desc: '3 frutas viram 1 ração (+40 de experiência)', custo: { fruta: 3 }, dá: 'racao' },
   { id: 'orvalho', nome: 'Gotas de Orvalho', icone: '💧', desc: '2 frutas viram 3 gotas', custo: { fruta: 2 }, dá: 'orvalho', qtd: 3 },
+  { id: 'disco', nome: 'Disco Estrelado', icone: '🥏', desc: '2 discos para capturar bichos selvagens', custo: { madeira: 1, ferro: 1 }, dá: 'disco', qtd: 2 },
+  { id: 'disco2', nome: 'Disco Supernova', icone: '💫', desc: 'Captura com o dobro de chance', custo: { barra: 1, orvalho: 2 }, dá: 'disco2' },
+  { id: 'mel_vida', nome: 'Mel da Vida', icone: '🍯', desc: 'Treino: + Vida para sempre', custo: { fruta: 3, orvalho: 2 }, dá: 'mel_vida' },
+  { id: 'suco_forca', nome: 'Suco de Força', icone: '🧃', desc: 'Treino: + Ataque para sempre', custo: { fruta: 3, ferro: 1 }, dá: 'suco_forca' },
+  { id: 'cha_escudo', nome: 'Chá do Escudo', icone: '🍵', desc: 'Treino: + Defesa para sempre', custo: { fruta: 2, madeira: 2 }, dá: 'cha_escudo' },
+  { id: 'bala_vento', nome: 'Bala de Vento', icone: '🍬', desc: 'Treino: + Velocidade para sempre', custo: { fruta: 2, pena: 2 }, dá: 'bala_vento' },
 ];
 
 // Regiões: cada uma tem uma fazendinha, uma ponte de pedra rúnica para abrir e alguém para salvar.

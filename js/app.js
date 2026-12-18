@@ -1,7 +1,8 @@
 // Brilhinhos — as telas: Mapa, Forja do Trovão, Fazendinha, Equipe, Códice e Pedidos.
 import * as G from './game.js';
 import { ITEMS, CROPS, RES_INFO, RES_EL_NAME, WARDROBE, WARDROBE_COLORS, RARITIES, RARITY_ORDER, ELEMENTS, ELEMENT_ORDER, FAMILIES, SPECIES, REGIONS, ACHIEVEMENTS, EVOLVE_AT, EVOLVE_COST, GROW_ITEM, EL_ITEMS, GUIDE_SPECIES, SKILLS, skillsOf, yieldOf, BUILDINGS, CRAFTS, SKILL_COUNT, FORGE_MIN, CODEX_TOTAL, THEME_ITEM, isSeasonal, COOKS, codexNo } from './data.js';
-import { initStage, setScene, nestScene, showcaseScene, thumb, rayAt, toScreen, kidShowcaseScene, kidThumb } from './stage3d.js';
+import { initStage, setScene, nestScene, showcaseScene, thumb, rayAt, toScreen, kidShowcaseScene, kidThumb, battleScene } from './stage3d.js';
+import * as B from './battle.js';
 import { farmScene } from './farm3d.js';
 import { ALL_ZONES, zoneResources, pondsOf, resVariant } from './world.js';
 import { THEMES } from './season.js';
@@ -130,8 +131,165 @@ function go(name, arg) {
   if (NO3D.has(name)) setScene(null);
   const sc = $('#screen'); sc.innerHTML = '';
   sc.className = '';
-  ({ mapa: renderMapa, ninho: renderNinho, fazenda: renderFazenda, amigos: renderAmigos, codice: renderCodice, pedidos: renderPedidos, perfil: renderPerfil, boneco: renderBoneco })[name](sc, arg);
+  document.body.classList.toggle('battling', name === 'batalha');
+  ({ mapa: renderMapa, ninho: renderNinho, fazenda: renderFazenda, amigos: renderAmigos, codice: renderCodice, pedidos: renderPedidos, perfil: renderPerfil, boneco: renderBoneco, batalha: renderBatalha })[name](sc, arg);
   updateHud(); updateGuide();
+}
+
+// =========================== BATALHA (rodada 20) ===========================
+// bichos selvagens aparecem nos mundos; tocar abre a escolha de quem vai lutar
+const wildsView = (rid) => [...B.wildsIn(rid), ...B.bossesView(rid)].map((w) => ({ id: w.id, sp: w.sp, shiny: w.shiny, arch: SPECIES[w.sp].arch, chefe: !!w.chefe }));
+const hpCol = (k) => (k > 0.5 ? '#5fd27a' : k > 0.2 ? '#ffc23a' : '#ff5a5a');
+function statRow(st) { return h('div', { class: 'stat-row' }, ...B.STATS.map((x) => h('span', { title: x.nome }, x.icone, ' ', String(st[x.id])))); }
+function wildModal(rid, id) {
+  const w = B.findFoe(rid, id); if (!w) return toast('Ele já foi embora!');
+  const s = SPECIES[w.sp]; const st = B.statsFor(w.sp, w.nivel, w.seed);
+  modal((box, close) => {
+    box.append(h('h2', {}, w.chefe ? `👑 Chefe: ${w.nomeChefe}` : `❗ Um bicho selvagem apareceu!`),
+      h('div', { class: 'wild-head' }, h('img', { src: thumb(w.sp, { shiny: w.shiny, size: 160 }) }),
+        h('div', {}, h('b', { style: 'font-size:22px' }, s.nome), h('div', { class: 'row wrap' }, h('span', { class: 'lvl-pill2' }, `Nv ${w.nivel}`), elChip(s.el), rarBadge(s.rar)), statRow(st),
+          h('small', { class: 'muted' }, w.chefe ? 'Chefe não pode ser capturado. Vença e ganhe um prêmio grande!' : 'Deixe a vida dele baixa e jogue o 🥏 Disco Estrelado para capturar!'))),
+      h('b', {}, 'Quem vai lutar?'));
+    const grid = h('div', { class: 'grid fight-pick' });
+    const team = [...S().amigos].sort((a, b) => B.power(B.statsOf(b)) - B.power(B.statsOf(a)));
+    if (!team.length) grid.append(h('p', { class: 'muted' }, 'Você ainda não tem bichos. Forje um na Forja! 🔨'));
+    for (const a of team) {
+      const tm = B.typeMul(SPECIES[a.sp].el, s.el);
+      grid.append(monCard(a, () => { play('tap'); close(); go('batalha', { rid, id, uid: a.uid }); }, { tag: tm > 1 ? '💪' : tm < 1 ? '😟' : '' }));
+    }
+    box.append(grid, h('small', { class: 'muted' }, '💪 = forte contra ele · 😟 = fraco contra ele'), h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Agora não')));
+  }, { wide: true });
+}
+// treino: comidas feitas na Bancada que deixam um atributo mais forte para sempre (até 10 vezes cada)
+function trainModal(a, done) {
+  modal((box, close) => {
+    const paint = () => {
+      box.innerHTML = ''; const st = B.statsOf(a);
+      box.append(h('h2', {}, `💪 Treinar ${G.nomeDe(a)}`), h('p', { class: 'muted' }, 'Cada comida de treino deixa um atributo mais forte para sempre. Faça na 🛠️ Bancada!'));
+      const list = h('div', { class: 'train-list' });
+      for (const [item, stat] of Object.entries(B.TRAIN_ITEMS)) {
+        const info = B.STATS.find((x) => x.id === stat); const n = a.treino?.[stat] || 0; const tem = G.count(item);
+        list.append(h('div', { class: 'train-row' }, h('span', { class: 'ti' }, ITEMS[item].emoji), h('div', { class: 'grow' }, h('b', {}, `${info.icone} ${info.nome}: ${st[stat]}`), h('div', { class: 'train-pips' }, ...Array.from({ length: B.TRAIN_MAX }, (_, i) => h('i', { class: i < n ? 'on' : '' }))), h('small', { class: 'muted' }, `${ITEMS[item].nome} · você tem ${tem}`)),
+          h('button', { class: 'btn green small', disabled: !tem || n >= B.TRAIN_MAX, onclick: () => { if (B.train(a, item)) { play('fanfare'); toast(`${info.icone} +${stat === 'hp' ? 2 : 1} ${info.nome}!`); paint(); } } }, n >= B.TRAIN_MAX ? 'Máximo!' : 'Dar')));
+      }
+      box.append(list, h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: () => { close(); done?.(); } }, 'Pronto')));
+    };
+    paint();
+  });
+}
+function renderBatalha(sc, arg) {
+  const { rid, id, uid } = arg || {}; const reg = REGIONS.find((x) => x.id === rid);
+  const b = B.startBattle(rid, id, uid); if (!b) { go('fazenda'); return; }
+  const a0 = S().amigos.find((x) => x.uid === uid);
+  const arena = battleScene({ wildSp: b.wild.sp, wildShiny: b.wild.shiny, mySp: b.me.sp, myShiny: b.me.shiny, myRoupa: a0?.roupa, floor: reg.chao, sky: reg.ceu, boss: !!b.chefe });
+  setScene(arena); play('fanfare');
+  sc.classList.add('battle-screen');
+  const card = (who) => {
+    const f = () => (who === 'me' ? b.me : b.wild);
+    const bar = h('i'), num = h('small', { class: 'hpn' }), nm = h('b'), lv = h('span', { class: 'lvl-pill2' }), el = h('span');
+    const el0 = h('div', { class: 'bt-card ' + who }, h('div', { class: 'row' }, el, nm, h('div', { class: 'grow' }), lv), h('div', { class: 'hpbar' }, bar), who === 'me' ? num : null);
+    const draw = (hp = f().hp) => { const k = Math.max(0, hp / f().max); bar.style.width = k * 100 + '%'; bar.style.background = hpCol(k); num.textContent = `${Math.max(0, Math.round(hp))} / ${f().max}`; };
+    const set = () => { nm.textContent = (b.chefe && who === 'wild' ? '👑 ' : '') + f().nome; lv.textContent = 'Nv ' + f().nivel; el.textContent = ELEMENTS[f().el].icone; draw(); };
+    set(); return { el: el0, draw, set, anim(from, to) { return new Promise((res) => { const t0 = performance.now(); const step = (t) => { const k = Math.min(1, (t - t0) / 450); draw(from + (to - from) * k); if (k < 1) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); }); } };
+  };
+  const CW = card('wild'), CM = card('me');
+  const msg = h('div', { class: 'bt-msg' }, b.chefe ? `👑 O chefe ${b.wild.nome} quer lutar!` : `Um ${b.wild.nome} selvagem apareceu!`);
+  const panel = h('div', { class: 'bt-panel' });
+  sc.append(CW.el, h('div', { class: 'grow passthru' }), h('div', { class: 'bt-bottom' }, CM.el, msg, panel));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let busyNow = false;
+  const say = async (t, ms = 900) => { msg.textContent = t; await wait(ms); };
+  // tocar os acontecimentos do turno: animação, mensagem e barra de vida
+  async function playEvents(evs, hpBefore) {
+    let hpMe = hpBefore.me, hpW = hpBefore.wild;
+    for (const e of evs) {
+      if (e.tipo === 'golpe') {
+        const mv = B.MOVES[e.golpe]; const atk = e.quem; const def = atk === 'me' ? 'wild' : 'me';
+        await say(`${e.nome} usou ${mv.icone} ${mv.nome}!`, 350); play('whoosh');
+        await arena.attack(atk, mv.el);
+        if (e.errou) { await arena.miss(def); await say('Errou! 💨', 700); continue; }
+        play('bell', e.tm > 1 || e.crit); await arena.hit(def, mv.el, e.tm > 1 || e.crit); // levou o golpe: o sininho toca (mais forte no golpe super forte)
+        if (def === 'me') { const to = hpMe - e.dmg; await CM.anim(hpMe, Math.max(0, to)); hpMe = Math.max(0, to); } else { const to = hpW - e.dmg; await CW.anim(hpW, Math.max(0, to)); hpW = Math.max(0, to); }
+        if (e.crit) await say('Golpe certeiro! ⭐', 650);
+        if (e.tm > 1) await say('Foi super forte! 💥', 750); else if (e.tm < 1) await say('Foi fraquinho... 😅', 750);
+      } else if (e.tipo === 'disco') {
+        await say(`Você jogou o ${e.item === 'disco2' ? '💫 Disco Supernova' : '🥏 Disco Estrelado'}!`, 300); play('disc');
+        await arena.throwDisc(e, e.item);
+        if (e.pegou) { play('catch'); setTimeout(() => play('fanfare'), 350); await say(`Pegou! ${b.wild.nome} é seu! 🎉`, 1200); }
+        else await say(['Ah, ele escapou! 😮', 'Quase! Ele saiu do disco!', 'Ele fugiu do disco! Tenta de novo!'][Math.min(2, e.balancos)], 900);
+      } else if (e.tipo === 'troca') {
+        await say(`Vai, ${e.nome}!`, 300); await arena.setMe(b.me.sp, b.me.shiny, S().amigos.find((x) => x.uid === e.uid)?.roupa); CM.set(); hpMe = b.me.max;
+      } else if (e.tipo === 'caiu') {
+        play('sad'); await arena.faint('me'); await say(`${e.nome} cansou e não consegue mais lutar!`, 1000);
+      }
+    }
+    CW.draw(); CM.draw();
+  }
+  async function doTurn(action) {
+    if (busyNow || b.fim) return; busyNow = true; panel.classList.add('off');
+    const before = { me: b.me.hp, wild: b.wild.hp }; const evs = B.turn(b, action);
+    await playEvents(evs, before);
+    if (b.fim === 'venceu' && b.wild.hp <= 0) { play('collect'); await arena.faint('wild'); }
+    busyNow = false; panel.classList.remove('off');
+    if (b.fim) return finish();
+    if (B.needSwitch(b)) return pickSwitch(true);
+    showMain();
+  }
+  function showMain() {
+    panel.innerHTML = '';
+    const discos = G.count('disco') + G.count('disco2');
+    panel.append(
+      h('button', { class: 'bt-btn fight', onclick: () => { play('tap'); showMoves(); } }, h('span', {}, '⚔️'), 'Lutar'),
+      h('button', { class: 'bt-btn disc', disabled: !!b.chefe, onclick: () => { play('tap'); showDiscs(); } }, h('span', {}, '🥏'), b.chefe ? 'Não dá' : `Disco (${discos})`),
+      h('button', { class: 'bt-btn swap', disabled: !B.canSwitch(b).length, onclick: () => { play('tap'); pickSwitch(false); } }, h('span', {}, '🔄'), 'Trocar'),
+      h('button', { class: 'bt-btn run', onclick: () => { play('tap'); doTurn({ tipo: 'fugir' }); } }, h('span', {}, '🏃'), 'Fugir'));
+  }
+  function showMoves() {
+    panel.innerHTML = '';
+    for (const id of b.me.moves) {
+      const m = B.MOVES[id]; const rec = b.me.rec[id] || 0; const tm = B.typeMul(m.el, b.wild.el);
+      const tip = tm > 1 ? 'forte contra ele! 💪' : tm < 1 ? 'fraco contra ele' : '';
+      panel.append(h('button', { class: 'bt-btn move', disabled: rec > 0, style: `--mc:${m.el === 'normal' ? '#c8d2ea' : ELEMENTS[m.el].cores[0]}`, onclick: () => { play('tap'); doTurn({ tipo: 'golpe', id }); } },
+        h('span', {}, m.icone), h('b', {}, m.nome), h('small', {}, rec > 0 ? `descansando (${rec})` : `força ${m.pow}${tip ? ' · ' + tip : ''}`)));
+    }
+    panel.append(h('button', { class: 'bt-btn bt-back', onclick: () => { play('tap'); showMain(); } }, '⬅'));
+  }
+  function showDiscs() {
+    panel.innerHTML = '';
+    for (const id of ['disco', 'disco2']) {
+      const n = G.count(id); const p = B.catchChance(b, id);
+      panel.append(h('button', { class: 'bt-btn move disc-' + id, disabled: !n, onclick: () => { play('tap'); doTurn({ tipo: 'disco', item: id }); } },
+        h('span', {}, ITEMS[id].emoji), h('b', {}, `${ITEMS[id].nome} (${n})`), h('small', {}, n ? B.chanceWord(p) : 'faça na 🛠️ Bancada')));
+    }
+    panel.append(h('small', { class: 'bt-hint' }, 'Dica: com menos vida, fica mais fácil de pegar!'), h('button', { class: 'bt-btn bt-back', onclick: () => { play('tap'); showMain(); } }, '⬅'));
+  }
+  function pickSwitch(forced) {
+    modal((box, close) => {
+      box.append(h('h2', {}, forced ? 'Quem entra agora?' : 'Trocar de bicho'), forced ? null : h('p', { class: 'muted' }, 'Trocar gasta a sua vez.'));
+      const grid = h('div', { class: 'grid fight-pick' });
+      for (const a of B.canSwitch(b)) { const tm = B.typeMul(SPECIES[a.sp].el, b.wild.el); grid.append(monCard(a, () => { play('tap'); close(); doTurn({ tipo: 'trocar', uid: a.uid, gratis: forced }); }, { tag: tm > 1 ? '💪' : tm < 1 ? '😟' : '' })); }
+      box.append(grid, forced ? null : h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Voltar')));
+    }, { wide: true, locked: forced });
+  }
+  function finish() {
+    const e = b.log.findLast((x) => x.tipo === 'fim'); flushNotices();
+    modal((box, close) => {
+      const back = () => { close(); go('fazenda'); };
+      if (e.fim === 'capturou') {
+        const a = S().amigos.find((x) => x.uid === e.amigo);
+        box.append(h('div', { class: 'big' }, '🥏✨'), h('h2', {}, `Você capturou ${SPECIES[a.sp].nome}!`), h('img', { class: 'catch-img', src: thumb(a.sp, { shiny: a.shiny, size: 192 }) }),
+          h('p', {}, `Ele entrou na sua equipe no nível ${a.nivel}.${e.novo ? ' 📖 Novo no Códice!' : ''}`));
+      } else if (e.fim === 'venceu') box.append(h('div', { class: 'big' }, b.chefe ? '👑🏆' : '🏆'), h('h2', {}, b.chefe ? `Você venceu o chefe ${b.wild.nome}!` : 'Você venceu!'), h('p', {}, b.chefe ? 'O chefe foi derrotado! Ele volta mais forte depois.' : `${b.wild.nome} fugiu correndo. (Para capturar, jogue o disco antes da vida acabar!)`));
+      else if (e.fim === 'perdeu') box.append(h('div', { class: 'big' }, '😴'), h('h2', {}, 'Seus bichos cansaram...'), h('p', {}, 'Treine, evolua e tente de novo! Eles já descansaram.'));
+      else box.append(h('div', { class: 'big' }, '🏃'), h('h2', {}, 'Você fugiu!'));
+      if (e.xp) box.append(h('div', { class: 'reward-row' }, h('span', { class: 'chip' }, `⭐ +${e.xp} experiência`), h('span', { class: 'chip' }, `🪙 +${e.moedas}`), ...(e.premio ? Object.entries(e.premio).map(([k, n]) => h('span', { class: 'chip' }, `${k === 'brilho' ? GROW_ITEM.emoji : ITEMS[k].emoji} +${n}`)) : [])),
+        ...(e.subiu || []).map((u) => h('p', { class: 'lvl-up' }, `🎉 ${u.nome} subiu para o nível ${u.nivel}!`)));
+      box.append(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: back }, 'Voltar para a fazendinha')));
+      updateHud();
+    }, { locked: true });
+  }
+  showMain();
+  cleanup = () => { sc.classList.remove('battle-screen'); document.body.classList.remove('battling'); };
 }
 
 // =========================== MAPA (mundo aberto) ===========================
@@ -700,7 +858,7 @@ function renderFazenda(sc, arg) {
       const dur = { cortar: 2.6, minerar: 2.9, catar: 2.0 }[acao] * (G.tired() ? 1.6 : 1); hungry();
       kidTimer({ cortar: '🪓', minerar: '⛏️', catar: '🫐' }[acao], res.x, res.z, { cortar: 2.6, minerar: 1.7, catar: 1.4 }[acao], dur);
       farm.kidAct(acao, dur, () => { play(acao === 'minerar' ? 'anvil' : 'pop', 1); farm.popAt(new farm.kid.position.constructor(res.x, acao === 'cortar' ? 0.9 : 0.5, res.z), acao === 'cortar' ? ['#c9a06a', '#8a6a44'] : acao === 'minerar' ? ['#c0c8d8', '#ffd27a'] : ['#ff6a5a', '#8ee07a'], 8); },
-        () => { farm.finishTimer('kid'); const out = G.playerGather(r.id, res.id); if (out.erro) { say(out.erro, farm.kid, 1.4); return; } farm.removeResource(res.id); play('collect'); flyItems(out.itens, farm.kid); if (out.cesta) setTimeout(() => say(`🧺 +${out.cesta} na cesta`, farm.kid, 1.9), 500); if (out.itens.length) farm.kidAct('comemorar', 0.5); flushNotices(); sync(); });
+        () => { farm.finishTimer('kid'); const out = G.playerGather(r.id, res.id); if (out.erro) { say(out.erro, farm.kid, 1.4); return; } farm.removeResource(res.id); play('collect'); flyItems(out.itens, farm.kid); if (out.cesta) setTimeout(() => say(`🧺 +${out.cesta} na cesta`, farm.kid, 1.9), 500); if (out.itens.length) farm.kidAct('comemorar', 0.5); if (out.presente) { play('fanfare'); farm.popAt(farm.kid.position.clone().setY(1.6), ['#ff5a8a', '#ffe066', '#ffffff'], 40); setTimeout(() => say(`🎁 Presente da árvore: ${Object.entries(out.presente).map(([k, n]) => ITEMS[k].emoji + ' +' + n).join(' ')}`, farm.kid, 2.6), 300); } flushNotices(); sync(); });
     } });
   }
   function plotAction(uid, want, crop) {
@@ -989,6 +1147,8 @@ function renderFazenda(sc, arg) {
       const p = farm.groundAt(rayAt(e.clientX, e.clientY)); if (bm && p) { bm.x = snap(p.x); bm.z = snap(p.z); play('tap'); updateGhost(); }
       return;
     }
+    // bicho selvagem: um toque perto dele (ou do "!") já conta — ele anda e é pequeno
+    if (hit.tipo !== 'selvagem') { let bw = null, bd = 80; for (const w of farm.wildList()) { for (const dy of [w.c.userData.height * 0.5, w.c.userData.height + 0.5]) { const p = toScreen(w.c, dy); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; bw = w; } } } if (bw) hit = { tipo: 'selvagem', id: bw.id, obj: bw.c }; }
     // os companheiros são pequenos: um toque perto deles conta como toque neles
     if (!['brilho', 'npc', 'bolha', 'amigo', 'eu', 'lote'].includes(hit.tipo) || (hit.tipo === 'lote' && !hit.lock)) {
       let best = null, bd = ['chao', 'longe', 'lote'].includes(hit.tipo) ? 56 : 24;
@@ -1002,6 +1162,7 @@ function renderFazenda(sc, arg) {
       case 'lote': play('tap'); if (G.expandOptions(r.id).includes(hit.key)) expandZoneModal(r, hit.key); else say('🔒 Abra primeiro um lote vizinho a este'); break;
       case 'bolha': { play('tap'); const a = S().amigos.find((x) => x.uid === hit.walker.uid); if (a?.bolsa?.length) { collectFrom(a); sync(); } else menuFor(hit, e.clientX, e.clientY); break; }
       case 'amigo': play('tap'); menuFor(hit, e.clientX, e.clientY); break;
+      case 'selvagem': play('pop'); wildModal(r.id, hit.id); break;
       default: play('tap'); menuFor(hit, e.clientX, e.clientY);
     }
   };
@@ -1029,6 +1190,7 @@ function renderFazenda(sc, arg) {
       else if (o.st === 'pronto' && farm.timerState(k) && !farm.timerState(k).done) farm.finishTimer(k);
     }
     for (const k of farm.timerKeys()) if (k !== 'kid' && !live.has(k) && !farm.timerState(k)?.done) farm.clearTimer(k);
+    B.spawnWilds(r.id); farm.setWilds(wildsView(r.id)); farm.setGiftTree(G.giftTree(r.id));
     farm.setResources(resourcesView(r).filter((x) => !x.bloqueado));
     farm.setObras(obrasView(r.id));
     farm.setForno(G.amigosEm(r.id).some((a) => a.task?.tipo === 'fundir'));
@@ -1042,6 +1204,8 @@ function renderFazenda(sc, arg) {
   farmSparkSync = () => { if (g.brilhos !== lastSpark) { lastSpark = g.brilhos; farm.setSparkles(g.brilhos); } };
   cleanup = () => { closeMenu(); document.body.classList.remove('farm-editing'); kidSpot[r.id] = [farm.kidPos.x, farm.kidPos.z]; unclass(); cv.removeEventListener('pointerdown', pd); window.removeEventListener('pointermove', pm); window.removeEventListener('pointerup', pu); window.removeEventListener('pointercancel', pu); cv.removeEventListener('wheel', wheel); farmSync = null; farmSparkSync = null; farmApi = null; };
   farmApi = { farm, openBuild, openEdit, region: r }; window.__farm = farm; // ajuda nos testes
+  // soneca na caminha e banho no chuveiro: o bicho ganha experiência / carinho
+  farm.onPetAct = (uid, tipo) => { const a = S().amigos.find((x) => x.uid === uid); if (!a) return; if (tipo === 'dormir-fim') { G.amigoAddXp(a, 3); G.save(); } if (tipo === 'banho-fim') { a.carinho = (a.carinho || 0) + 1; G.amigoAddXp(a, 2); G.save(); } };
   sync();
   if (arg?.reveal) { play('fanfare'); setTimeout(() => say('🎉 Lote novo liberado!'), 300); }
   if (tema && !S().epoca[tema + new Date().getFullYear()]) { S().epoca[tema + new Date().getFullYear()] = true; G.save(); setTimeout(() => themeModal(tema), 600); }
@@ -1302,8 +1466,10 @@ function renderPerfil(sc, uid) {
     card.append(
       h('div', { class: 'head' }, h('span', { class: 'name' }, G.nomeDe(a)), h('button', { class: 'btn ghost small', onclick: () => renameModal(a, draw) }, '✏️'), rarBadge(s.rar), h('span', { class: 'stars', style: 'font-size:22px' }, stars(s.rar)), a.shiny ? h('span', { class: 'chip' }, '✨ Cintilante') : null),
       h('div', { class: 'row wrap' }, elChip(s.el), h('span', { class: 'chip' }, '⚡ ', ELEMENTS[s.el].dom), h('span', { class: 'chip' }, `${s.estagio}${a.apelido ? ' · ' + s.nome : ''}`), h('span', { class: 'chip' }, a.local ? `🏡 ${REGIONS.find((r) => r.id === a.local).nome}` : '🏠 Descansando')),
-      h('div', { class: 'row' }, h('b', {}, `Nível ${a.nivel}`), h('div', { class: 'bar grow' }, h('i', { style: `width:${a.nivel >= 20 ? 100 : (a.xp / G.amigoXpNeed(a)) * 100}%` })), h('span', { class: 'muted' }, a.nivel >= 20 ? 'máximo' : `${a.xp}/${G.amigoXpNeed(a)}`)),
+      h('div', { class: 'row' }, h('b', {}, `Nível ${a.nivel}`), h('div', { class: 'bar grow' }, h('i', { style: `width:${a.nivel >= G.AMIGO_MAX ? 100 : (a.xp / G.amigoXpNeed(a)) * 100}%` })), h('span', { class: 'muted' }, a.nivel >= G.AMIGO_MAX ? 'máximo' : `${a.xp}/${G.amigoXpNeed(a)}`)),
       h('div', { class: 'row wrap' }, h('b', {}, 'Trabalho:'), ...skillsOf(a.sp).map((k) => h('span', { class: 'chip', title: SKILLS[k.id].desc }, SKILLS[k.id].icone, ' ', SKILLS[k.id].nome, ' ', h('span', { class: 'stars' }, '★'.repeat(Math.min(7, k.nivel))))), h('span', { class: 'chip' }, `🎒 ~${yieldOf(a.sp).toFixed(1)} itens/tarefa`)),
+      h('div', { class: 'row wrap stat-line' }, h('b', {}, 'Força:'), statRow(B.statsOf(a)), h('span', { class: 'muted' }, B.movesOf(a.sp, a.nivel).map((m) => B.MOVES[m].icone).join(' ')), h('div', { class: 'grow' }),
+        h('button', { class: 'btn small', onclick: () => trainModal(a, () => draw()) }, '💪 Treinar')),
       evoSummary(),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn ghost small', disabled: petLeft > 0, onclick: () => { if (G.pet(a)) { show.hearts(); show.happy(); play('heart'); draw(); } } }, petLeft > 0 ? `💕 Carinho em ${fmtTime(petLeft)}` : '💕 Fazer carinho'),

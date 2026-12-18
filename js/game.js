@@ -60,6 +60,9 @@ function fixup() {
     delete o.estoque; delete o.nivel;
   }
   S.missoes = S.missoes.filter((m) => m.tipo !== 'cocho');
+  // batalhas (rodada 20): todo mundo começa com 5 Discos Estrelados
+  if (!S.discoBonus) { S.discoBonus = 1; S.itens.disco = (S.itens.disco || 0) + 5; }
+  S.selvagens ||= {};
   syncBase();
 }
 // jogos da versão 3 (ilha redonda) viram o terreno em lotes, sem perder nada
@@ -156,10 +159,13 @@ function createAmigo(spId, shiny) {
   else addXp(2);
   return { amigo: a, novo };
 }
+// capturado na batalha: entra na equipe já no nível que tinha
+export function adopt(spId, shiny, nivel = 1) { const r = createAmigo(spId, shiny); r.amigo.nivel = Math.max(1, Math.min(AMIGO_MAX, nivel)); save(); return r; }
+export const AMIGO_MAX = 30; // as batalhas deixam os bichos subirem até o nível 30
 export function amigoAddXp(a, n) {
-  if (a.nivel >= 20) return;
+  if (a.nivel >= AMIGO_MAX) return;
   a.xp += n;
-  while (a.nivel < 20 && a.xp >= amigoXpNeed(a)) { a.xp -= amigoXpNeed(a); a.nivel++; if (EVOLVE_AT.includes(a.nivel)) S.missaoNova = true; }
+  while (a.nivel < AMIGO_MAX && a.xp >= amigoXpNeed(a)) { a.xp -= amigoXpNeed(a); a.nivel++; if (EVOLVE_AT.includes(a.nivel)) S.missaoNova = true; }
 }
 export function canEvolve(a) {
   const s = SPECIES[a.sp].stage;
@@ -235,8 +241,8 @@ function recipeFam(items) {
 export const seasonalMix = (items) => { const t = themeOn(); return t && items.some((id) => ITEMS[id].tema === t) ? t : null; };
 // ---------- tipos da Forja: cada tipo de bicho só aceita os itens do tipo dele + os comuns ----------
 // (itens de época entram em qualquer tipo, mas só durante a época)
-export const forgeItemFits = (id, tipo) => { const it = ITEMS[id]; if (!it) return false; if (it.tema && it.tema === themeOn()) return true; return !it.el || it.el === tipo; };
-export const isForgeCommon = (id) => { const it = ITEMS[id]; return !!it && !it.el && !it.tema; };
+export const forgeItemFits = (id, tipo) => { const it = ITEMS[id]; if (!it || it.uso) return false; if (it.tema && it.tema === themeOn()) return true; return !it.el || it.el === tipo; };
+export const isForgeCommon = (id) => { const it = ITEMS[id]; return !!it && !it.el && !it.tema && !it.uso; };
 export function forgeCheck(items) {
   const els = [...new Set(items.map((id) => ITEMS[id].el).filter(Boolean))];
   if (els.length > 1) return { ok: false, motivo: 'Use itens de um tipo só' };
@@ -529,7 +535,7 @@ function completeTask(a, rid) {
     case 'fundir': bagPush(a, 'barra', 1 + (n >= 3 ? 1 : 0)); break;
     case 'cortar': case 'minerar': case 'catar': {
       const tipo = t.tipo === 'cortar' ? 'arvore' : t.tipo === 'minerar' ? 'rocha' : 'arbusto';
-      if (node && node.livre <= t.fim) { node.livre = t.fim + RESPAWN; for (const it of resourceLoot(rid, tipo, n, skillLevel(a, 'minerar'), resVariant(regionById(rid).el, tipo, t.alvo))) bagPush(a, it, 1); }
+      if (node && node.livre <= t.fim) { node.livre = t.fim + RESPAWN; for (const it of resourceLoot(rid, tipo, n, skillLevel(a, 'minerar'), resVariant(regionById(rid).el, tipo, t.alvo))) bagPush(a, it, 1); if (tipo === 'arvore') { const pr = takeTreeGift(rid, t.alvo); if (pr) for (const [k, q] of Object.entries(pr)) bagPush(a, k, q); } }
       break; }
     case 'explorar': for (let i = 0; i < n; i++) if (!bagFull(a)) a.bolsa.push(regionDrop(rid, a)); break;
   }
@@ -592,6 +598,26 @@ export function collect(a) {
 // ---------- o que o próprio jogador faz com as mãos ----------
 export const PLAYER_ACTION = { arvore: 'cortar', rocha: 'minerar', arbusto: 'catar' };
 // cortar, minerar ou catar: some do cenário e volta em 5 minutos
+// ---------- presente na árvore (rodada 20): de vez em quando aparece um 🎁 numa árvore; quem cortar ganha ----------
+export const TREE_GIFT_EVERY = 4 * 60 * 1000;
+export function giftTree(rid, t = now()) {
+  const g = S.regioes[rid]; if (!g?.aberta) return null;
+  const alive = (id) => resAlive(rid, id, t);
+  if (g.presente && resourcesOf(rid).some((r) => r.id === g.presente && alive(r.id))) return g.presente;
+  if (g.presente) g.presente = null;
+  if (t - (g.presenteDesde || 0) < TREE_GIFT_EVERY) return null;
+  const trees = resourcesOf(rid).filter((r) => r.tipo === 'arvore' && alive(r.id) && !resState(rid, r.id).por);
+  if (!trees.length) return null;
+  g.presente = pick(trees).id; g.presenteDesde = t; save(); return g.presente;
+}
+function openTreeGift() {
+  const it = weighted([['disco', 40], ['mel_vida', 9], ['suco_forca', 9], ['cha_escudo', 9], ['bala_vento', 9], ['disco2', 10], ['fruta', 14]]);
+  return { [it]: it === 'disco' || it === 'fruta' ? 2 : 1 };
+}
+function takeTreeGift(rid, id) {
+  const g = S.regioes[rid]; if (g.presente !== id) return null;
+  g.presente = null; g.presenteDesde = now(); return openTreeGift();
+}
 export function playerGather(rid, id) {
   const st = resState(rid, id); const res = resourcesOf(rid).find((r) => r.id === id);
   if (!res) return { erro: 'Isso não está aqui.' };
@@ -600,8 +626,9 @@ export function playerGather(rid, id) {
   st.livre = now() + RESPAWN; spend(rid, 4);
   const got = resourceLoot(rid, res.tipo, 1, 0, resVariant(regionById(rid).el, res.tipo, res.id));
   let cesta = 0; for (const it of got) { if (isFood(it)) cesta += storeFood(rid, it, 1); else addItem(it); }
+  const presente = res.tipo === 'arvore' ? takeTreeGift(rid, id) : null; if (presente) for (const [k, n] of Object.entries(presente)) addItem(k, n);
   S.stats.coletas += got.length; addXp(1); addFarmXp(rid, 3); save();
-  return { itens: got, cesta };
+  return { itens: got, cesta, presente };
 }
 export function plotState(rid, uid) { return S.regioes[rid].obras.find((o) => o.uid === uid && o.tipo === 'canteiro'); }
 // o que plantar: o jogador escolhe; os bichos plantam a última semente escolhida

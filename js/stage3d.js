@@ -382,6 +382,110 @@ export function showcaseScene(spId, shiny, roupa0 = null) {
   };
 }
 
+// ======================= ARENA DE BATALHA (rodada 20) =======================
+// o Disco Estrelado: um disco azul-noite coberto de estrelas que brilham, com a borda dourada
+let discTex = null;
+function discTexture() {
+  if (discTex) return discTex;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  const g = x.createRadialGradient(128, 128, 10, 128, 128, 128); g.addColorStop(0, '#5a4ad8'); g.addColorStop(0.6, '#2a2a8a'); g.addColorStop(1, '#14164a');
+  x.fillStyle = g; x.beginPath(); x.arc(128, 128, 128, 0, 7); x.fill();
+  const star = (cx, cy, r, col) => { x.fillStyle = col; x.shadowColor = col; x.shadowBlur = r * 1.6; x.beginPath(); for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? r * 0.45 : r; x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } x.fill(); };
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 60; i++) { const a = rnd() * 6.28, d = 20 + rnd() * 100; star(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 3 + rnd() * 8, ['#fff6b0', '#ffffff', '#ffd34d', '#b8ecff', '#ffb0e8'][i % 5]); }
+  star(128, 128, 30, '#ffe066'); star(128, 128, 14, '#ffffff');
+  x.shadowBlur = 0; x.strokeStyle = '#ffd34d'; x.lineWidth = 8; x.beginPath(); x.arc(128, 128, 122, 0, 7); x.stroke();
+  discTex = new THREE.CanvasTexture(c); discTex.colorSpace = THREE.SRGBColorSpace; return discTex;
+}
+export function discMesh(scale = 1) {
+  const top = new THREE.MeshStandardMaterial({ map: discTexture(), emissiveMap: discTexture(), emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.2 });
+  const side = new THREE.MeshStandardMaterial({ color: '#ffd34d', emissive: new THREE.Color('#ffb020'), emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.6 });
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.07, 48), [side, top, top]); m.scale.setScalar(scale); m.castShadow = true; return m;
+}
+const EASE = (k) => 1 - Math.pow(1 - k, 3);
+export function battleScene({ wildSp, wildShiny, mySp, myShiny, myRoupa, floor = '#5aae2a', sky = ['#6ccff5', '#e6f9ff'], boss = false }) {
+  const scene = new THREE.Scene();
+  const bg = document.createElement('canvas'); bg.width = 4; bg.height = 256; { const x = bg.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]); x.fillStyle = g; x.fillRect(0, 0, 4, 256); }
+  scene.background = new THREE.CanvasTexture(bg); scene.background.colorSpace = THREE.SRGBColorSpace;
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200); camera.position.set(0, 2.7, 6.8); camera.lookAt(0, 0.85, 0);
+  lights(scene, { sky: sky[1], ground: '#4a5a40', sunI: 2.6, hemiI: 1.15, radius: 5 });
+  const b = new Builder(false);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(9, 48), mat(floor, { rough: 0.95 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+  const P = { wild: V(1.45, 0, -0.9), me: V(-1.35, 0, 1.0) };
+  for (const k of ['wild', 'me']) {
+    const d = b.m(scene, GEO.cyl, mat(shade(floor, 0, -0.1, 0.12), { rough: 0.9 }), [P[k].x, -0.02, P[k].z], [1.0, 0.08, 1.0]); d.receiveShadow = true;
+    b.m(scene, GEO.ring, mat(k === 'wild' ? (boss ? '#ff5a5a' : '#ffffff') : '#7df9ff', { glow: 1.2, op: 0.8 }), [P[k].x, 0.03, P[k].z], [0.98, 0.98, 1], [Math.PI / 2, 0, 0]).castShadow = false;
+  }
+  const sparks = makeSparkles(scene, 18, 7, ['#ffffff', '#fff3a0', '#b8ecff'], 2);
+  const C = { wild: null, me: null }; let bursts = [], tasks = [], disc = null;
+  const place = (k, sp, sh, roupa) => {
+    if (C[k]) scene.remove(C[k]);
+    const c = buildCreature({ sp }, { shiny: sh, roupa }); const st = c.userData.stage;
+    const target = [0.8, 1.0, 1.2][st] * (boss && k === 'wild' ? 1.35 : 1); c.scale.multiplyScalar(target / Math.max(0.4, c.userData.height)); c.userData.height = target;
+    c.position.copy(P[k]); const o = k === 'wild' ? P.me : P.wild; c.rotation.y = Math.atan2(o.x - P[k].x, o.z - P[k].z) + (k === 'me' ? -0.5 : 0.45);
+    c.userData.base = c.position.clone(); c.userData.full = c.scale.x; scene.add(c); C[k] = c; return c;
+  };
+  place('wild', wildSp, wildShiny); place('me', mySp, myShiny, myRoupa);
+  // tarefas animadas: cada uma devolve uma promessa que termina quando a animação acaba
+  const anim = (dur, fn) => new Promise((res) => tasks.push({ t: 0, dur, fn, res }));
+  const busy = { wild: 0, me: 0 }; const hold = (k, p) => { busy[k]++; return p.finally(() => { busy[k]--; const c = C[k]; if (c && !busy[k] && c.visible) c.position.copy(c.userData.base); }); };
+  const other = (k) => (k === 'me' ? 'wild' : 'me');
+  const elCol = (el) => (ELEMENTS[el] ? [ELEMENTS[el].cores[2], ELEMENTS[el].cores[0], '#ffffff'] : ['#ffffff', '#ffe066']);
+  const api = {
+    scene, camera,
+    setMe(sp, sh, roupa) { busy.me = 0; const c = place('me', sp, sh, roupa); c.scale.setScalar(0.01); return anim(0.45, (k) => c.scale.setScalar(c.userData.full * EASE(k))); },
+    // o golpe: golpe normal = o bicho pula em cima; golpe de elemento = uma bola de energia voa
+    attack(k, el) { return hold(k, this._attack(k, el)); },
+    async _attack(k, el) {
+      const a = C[k], d = C[other(k)]; if (!a || !d) return;
+      if (el === 'normal') { const from = a.userData.base.clone(), to = from.clone().lerp(d.userData.base, 0.62); await anim(0.32, (q) => { a.position.lerpVectors(from, to, EASE(q)); a.position.y = Math.sin(q * Math.PI) * 0.4; }); await anim(0.25, (q) => a.position.lerpVectors(to, from, q)); return; }
+      a.userData.ctrl.jump();
+      const col = elCol(el); const ball = new THREE.Mesh(GEO.sph, new THREE.MeshBasicMaterial({ color: col[0], transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })); ball.scale.setScalar(0.22); scene.add(ball);
+      const from = a.userData.base.clone().setY(a.userData.height * 0.6), to = d.userData.base.clone().setY(d.userData.height * 0.5);
+      await anim(0.42, (q) => { ball.position.lerpVectors(from, to, q); ball.position.y += Math.sin(q * Math.PI) * 0.6; ball.scale.setScalar(0.2 + Math.sin(q * 20) * 0.04); if (Math.random() < 0.6) bursts.push(...burst(scene, ball.position.clone(), col, 1, 0.4)); });
+      scene.remove(ball);
+    },
+    // quem apanha treme e pisca; os brilhinhos saem na cor do golpe
+    hit(k, el, forte) { return hold(k, this._hit(k, el, forte)); },
+    _hit(k, el, forte) {
+      const c = C[k]; if (!c) return Promise.resolve(); bursts.push(...burst(scene, c.userData.base.clone().setY(c.userData.height * 0.5), elCol(el), forte ? 34 : 18, forte ? 3.5 : 2.4));
+      return anim(0.4, (q) => { c.position.x = c.userData.base.x + Math.sin(q * 40) * 0.08 * (1 - q); c.visible = q > 0.9 || Math.floor(q * 10) % 2 === 0; });
+    },
+    miss(k) { return hold(k, this._miss(k)); },
+    _miss(k) { const c = C[k]; const from = c.userData.base.clone(); return anim(0.35, (q) => { c.position.x = from.x + Math.sin(q * Math.PI) * 0.45; }); },
+    faint(k) { busy[k]++; return this._faint(k); },
+    _faint(k) { const c = C[k]; if (!c) return Promise.resolve(); const s0 = c.scale.x; return anim(0.6, (q) => { c.scale.setScalar(s0 * (1 - q * 0.9)); c.position.y = -q * 0.3; c.rotation.z = q * 0.8; }).then(() => { c.visible = false; }); },
+    happy(k) { C[k]?.userData.ctrl.happy(); bursts.push(...burst(scene, C[k].userData.base.clone().setY(1.2), ['#ffe066', '#ffffff', '#7df9ff'], 30, 3)); return anim(0.8, () => {}); },
+    // o Disco Estrelado: voa girando, puxa o bicho num clarão, cai no chão, balança e... pegou (ou abre)!
+    throwDisc(res, item = 'disco') { return hold('wild', this._throwDisc(res, item)); },
+    async _throwDisc(res, item = 'disco') {
+      const w = C.wild; disc = discMesh(item === 'disco2' ? 1.15 : 1); if (item === 'disco2') disc.material[0].color.set('#ff7df2');
+      scene.add(disc); const from = C.me.userData.base.clone().setY(1.0), land = w.userData.base.clone().setY(0.07), top = w.userData.base.clone().setY(w.userData.height * 0.7);
+      await anim(0.6, (q) => { disc.position.lerpVectors(from, top, q); disc.position.y += Math.sin(q * Math.PI) * 1.2; disc.rotation.set(0.4, q * 18, 0); });
+      bursts.push(...burst(scene, top.clone(), ['#ffffff', '#ffe066', '#b8ecff'], 30, 3));
+      const s0 = w.scale.x; await anim(0.45, (q) => { w.scale.setScalar(s0 * (1 - EASE(q))); w.position.lerpVectors(w.userData.base, top, q); });
+      w.visible = false;
+      await anim(0.35, (q) => { disc.position.lerpVectors(top, land, EASE(q)); disc.rotation.set(0, 6 + q * 4, 0); });
+      for (let i = 0; i < res.balancos; i++) { await anim(0.18, () => {}); await anim(0.5, (q) => { disc.rotation.z = Math.sin(q * Math.PI * 2) * 0.45; }); }
+      await anim(0.25, () => {});
+      if (res.pegou) { bursts.push(...burst(scene, land.clone().setY(0.4), ['#ffe066', '#ffffff', '#ffb0e8', '#7df9ff'], 60, 4)); await anim(0.9, (q) => { disc.rotation.y += 0.05; disc.material[1].emissiveIntensity = 0.55 + Math.sin(q * 20) * 0.5; }); }
+      else { bursts.push(...burst(scene, land.clone().setY(0.4), ['#ffffff', '#ffd34d'], 24, 3)); scene.remove(disc); disc = null; w.visible = true; w.position.copy(w.userData.base); await anim(0.35, (q) => w.scale.setScalar(s0 * EASE(q))); }
+    },
+    update(t, dt) {
+      // na batalha ninguém fica parado: pulinhos no lugar, balançando, pés mexendo
+      for (const k of ['wild', 'me']) {
+        const c = C[k]; if (!c?.visible) continue;
+        if (!busy[k]) { const ph = k === 'me' ? 0 : 1.7; c.position.x = c.userData.base.x + Math.sin(t * 1.3 + ph) * 0.08; c.position.z = c.userData.base.z + Math.cos(t * 1.1 + ph) * 0.05; c.position.y = Math.abs(Math.sin(t * 3.2 + ph)) * 0.07; c.userData.ctrl.setWalking(1); }
+        c.userData.ctrl.update(t, dt);
+      }
+      for (let i = tasks.length - 1; i >= 0; i--) { const T = tasks[i]; T.t += dt; const q = Math.min(1, T.t / T.dur); T.fn(q); if (q >= 1) { tasks.splice(i, 1); T.res(); } }
+      sparks.update(dt, 0.6); stepBursts(scene, bursts, dt);
+      if (disc && !tasks.length) disc.rotation.y += dt * 0.8;
+    },
+  };
+  return api;
+}
+
 // ======================= FIGURINHAS (miniaturas) =======================
 let thumbR = null, thumbScene = null, thumbCam = null;
 const thumbCache = new Map();

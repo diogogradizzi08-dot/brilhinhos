@@ -718,7 +718,7 @@ function buildCuteSea(ctx, kind) {
   b.m(body, G.sph, ctx.furM, [0, y, 0], [Wd, Ht, L]); b.m(body, G.sph, ctx.bellyM, [0, y - Ht * 0.3, L * 0.1], [Wd * 0.8, Ht * 0.68, L * 0.85]);
   head = b.g(body, [0, y + Ht * 0.1, L * 0.45]); hr = Ht * 1.05;
   const face = b.g(head, [0, 0, 0]); cuteFace(ctx, face, Math.max(hr, 0.26), { ex: kind === 'arraia' ? 0.5 : 0.42, ey: kind === 'arraia' ? 0.5 : 0.12, yaw: 0.6, flat: kind === 'arraia' ? 0.5 : 0.9 });
-  if (kind === 'golfinho' || boto) { b.m(head, G.sph, ctx.furM, [0, -hr * 0.2, L * 0.7], [Wd * 0.38, Ht * 0.3, L * 0.32]); }
+  if (kind === 'golfinho' || boto) { b.m(head, G.sph, ctx.furM, [0, -hr * 0.24, L * 0.6], [Wd * 0.3, Ht * 0.22, L * 0.17]); } // focinho pequenininho (o nariz gigante ficava feio)
   if (boto && !b.sil) { // o boto-cor-de-rosa da lenda usa chapéu branco
     const hm = mat('#fbfbf4', { rough: 0.7 }); const hg = b.g(body, [0, y + Ht * 0.92, L * 0.3], [-0.15, 0, 0.12]);
     b.m(hg, G.cyl, hm, [0, 0, 0], [0.22 * s, 0.018, 0.22 * s]); b.m(hg, G.cyl, hm, [0, 0.07 * s, 0], [0.13 * s, 0.14 * s, 0.13 * s]); b.m(hg, G.cyl, mat('#3a2a3a', { rough: 0.6 }), [0, 0.03 * s, 0], [0.135 * s, 0.03 * s, 0.135 * s]); }

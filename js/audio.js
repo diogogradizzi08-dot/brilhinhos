@@ -47,6 +47,15 @@ export const SFX = {
     const c = ac(), t = c.currentTime; noise(t, 1.6, 0.7, 400); noise(t + 0.05, 0.25, 0.5, 3000);
   },
   heart() { const t = ac().currentTime; tone(N(79), t, 0.12, { vol: 0.2 }); tone(N(83), t + 0.1, 0.2, { vol: 0.2 }); },
+  // ---------- batalha (rodada 20) ----------
+  whoosh() { const t = ac().currentTime; noise(t, 0.22, 0.25, 1800); tone(260, t, 0.2, { type: 'triangle', vol: 0.1, slide: 2.4 }); },
+  hit() { const t = ac().currentTime; tone(180, t, 0.16, { type: 'square', vol: 0.18, slide: 0.45 }); noise(t, 0.1, 0.5, 1400); },
+  superhit() { const t = ac().currentTime; tone(150, t, 0.22, { type: 'square', vol: 0.22, slide: 0.4 }); noise(t, 0.16, 0.6, 2200); tone(N(84), t + 0.08, 0.12, { type: 'triangle', vol: 0.12 }); },
+  // tomar dano: um "plim" de sino (o forte toca mais alto e com um segundo sino)
+  bell(forte = false) { const t = ac().currentTime; const f = forte ? N(88) : N(84); [1, 2.76, 5.4].forEach((m, i) => tone(f * m, t, (0.9 - i * 0.25) * (forte ? 1.2 : 1), { type: 'sine', vol: (forte ? 0.24 : 0.18) / (i + 1) })); if (forte) [1, 2.76].forEach((m, i) => tone(N(91) * m, t + 0.12, 0.7 - i * 0.2, { type: 'sine', vol: 0.14 / (i + 1) })); },
+  ouch() { const t = ac().currentTime; tone(N(81), t, 0.09, { type: 'triangle', vol: 0.22 }); tone(N(74), t + 0.08, 0.18, { type: 'triangle', vol: 0.2, slide: 0.8 }); },
+  disc() { const t = ac().currentTime; for (let i = 0; i < 6; i++) tone(N(84 + i * 2), t + i * 0.05, 0.12, { type: 'sine', vol: 0.1 }); },
+  catch() { const t = ac().currentTime; [79, 83, 86, 91].forEach((n, i) => tone(N(n), t + i * 0.08, 0.3, { type: 'triangle', vol: 0.2 })); },
 };
 export function play(name, ...a) { if (!sfxOn) return; try { SFX[name]?.(...a); } catch {} }
 export function setSfx(v) { sfxOn = v; }

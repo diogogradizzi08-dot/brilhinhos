@@ -278,10 +278,54 @@ export function farmScene(region, opts) {
     const w = { c, uid: it.uid, target: new THREE.Vector3(px, 0, pz), wait: rnd() * 2, bubbles: [], job: null, hitT: 0, r: 0.25 + 0.3 * sc * (it.stage + 1) * 0.4, happyT: 0 };
     newTarget(w); walkers.push(w); setBubbles(w, it.bolsa, it.emoji);
   }
+  // ---------- bichos selvagens (rodada 20): andam soltos com um "!" em cima; tocar abre a batalha ----------
+  const wilds = new Map(); let giftMark = null;
+  function setWilds(list) {
+    const keep = new Set(list.map((x) => x.id));
+    for (const [id, w] of wilds) if (!keep.has(id)) { bursts.push(...burst(scene, w.c.position.clone().setY(0.6), ['#ffffff', '#ffe066'], 14, 2)); world.remove(w.c); wilds.delete(id); }
+    for (const it of list) {
+      if (wilds.has(it.id)) continue;
+      const c = buildCreature({ sp: it.sp }, { shiny: it.shiny }); const st = it.sp % 3; const sc = petScale(c, it.arch, st) * (it.chefe ? 1.6 : 1.3); c.scale.multiplyScalar(sc); c.userData.height *= sc;
+      let px = 0, pz = 0; for (let tries = 0; tries < 20; tries++) { const zl = [...zonas]; const [cx, cz] = zoneCenter(zl[Math.floor(Math.random() * zl.length)]); px = cx + (Math.random() - 0.5) * 8; pz = cz + (Math.random() - 0.5) * 8; if (!obstacles().some((o) => Math.hypot(o.x - px, o.z - pz) < o.r + 0.6)) break; }
+      c.position.set(px, 0, pz); world.add(c);
+      const k = c.scale.x; const mark = itemSprite(it.chefe ? '👑' : '❗', 0.55 / k, it.chefe ? '#ff5a5a' : '#ffd23f'); mark.position.set(0, (c.userData.height + 0.5) / k, 0); c.add(mark);
+      c.userData.selvagem = it.id;
+      const w = { c, id: it.id, mark, target: new THREE.Vector3(px, 0, pz), wait: Math.random() * 2, r: 0.3 + 0.2 * sc, chefe: !!it.chefe };
+      wilds.set(it.id, w); bursts.push(...burst(scene, c.position.clone().setY(0.5), ['#ffffff', '#ffe066', '#ff9f5a'], 20, 2.4));
+    }
+  }
   function newTarget(w) {
+    // caminha e chuveiro (rodada 20): às vezes o bicho vai dormir ou tomar banho
+    const beds = [...obraObjs.values()].filter((e) => e.o.tipo === 'cama' && ![...walkers].some((x) => x !== w && x.pend?.e === e && x.doing));
+    const showers = [...obraObjs.values()].filter((e) => e.o.tipo === 'chuveiro');
+    const roll = Math.random();
+    if (beds.length && roll < 0.14) { const e = beds[Math.floor(Math.random() * beds.length)]; w.target.set(e.g.position.x, 0, e.g.position.z); w.pend = { tipo: 'dormir', e }; w.eat = 0; return; }
+    if (showers.length && roll > 0.88) { const e = showers[0]; w.target.set(e.g.position.x, 0, e.g.position.z); w.pend = { tipo: 'banho', e }; w.eat = 0; return; }
+    w.pend = null;
     const troughs = [...obraObjs.values()].filter((e) => BUILDINGS[e.o.tipo].cocho);
     if (troughs.length && Math.random() < 0.3) { const e = troughs[Math.floor(Math.random() * troughs.length)]; const a = Math.random() * 6.28; w.target.set(e.g.position.x + Math.cos(a) * 1.1, 0, e.g.position.z + Math.sin(a) * 1.1); w.eat = 2.5; return; }
     w.eat = 0; const k = [...zonas][Math.floor(Math.random() * zonas.size)]; const [cx, cz] = zoneCenter(k); w.target.set(cx + (Math.random() - 0.5) * 8, 0, cz + (Math.random() - 0.5) * 8);
+  }
+  function startDoing(w, p) {
+    const c = w.c, k = c.scale.x; w.doing = p.tipo; w.wait = p.tipo === 'dormir' ? 7 + Math.random() * 4 : 4.5; w.fxT = 0;
+    c.position.set(p.e.g.position.x, p.tipo === 'dormir' ? 0.18 : 0.12, p.e.g.position.z);
+    const s = itemSprite(p.tipo === 'dormir' ? '💤' : '🚿', 0.5 / k, p.tipo === 'dormir' ? '#b8c8ff' : '#8fd8ff'); s.position.set(0.3 / k, (c.userData.height + 0.35) / k, 0); c.add(s); w.doingSprite = s;
+    api.onPetAct?.(w.uid, p.tipo);
+  }
+  function doingFx(w, dt, t) {
+    w.fxT -= dt; const c = w.c;
+    if (w.doingSprite) w.doingSprite.position.y += Math.sin(t * 3) * 0.002;
+    if (w.doing === 'banho' && w.fxT <= 0) { w.fxT = 0.18; const top = c.position.clone().setY(c.userData.height + 0.6); bursts.push(...burst(scene, top, ['#8fd8ff', '#ffffff', '#5ab8ff'], 4, 0.8)); if (Math.random() < 0.5) bursts.push(...burst(scene, c.position.clone().setY(c.userData.height * 0.8), ['#ffffff', '#f0f0f0'], 2, 0.5)); }
+    if (w.doing === 'dormir') c.userData.ctrl.setWalking(0);
+    // no banho ninguém fica parado: gira, pula de leve e se esfrega
+    if (w.doing === 'banho') { c.rotation.y += dt * 2.6; c.position.y = 0.12 + Math.abs(Math.sin(t * 7)) * 0.12; c.userData.ctrl.setWalking(1); }
+  }
+  function endDoing(w) {
+    const c = w.c; if (w.doingSprite) c.remove(w.doingSprite); w.doingSprite = null; c.position.y = 0;
+    // depois do banho o bicho se arruma sozinho: chacoalha, se ajeita e fica brilhando
+    if (w.doing === 'banho') { c.userData.ctrl.happy(); bursts.push(...burst(scene, c.position.clone().setY(c.userData.height * 0.6), ['#ffe066', '#ffffff', '#ffb0e8', '#7df9ff'], 26, 2.4)); const k = c.scale.x; const s = itemSprite('✨', 0.5 / k, '#ffe066'); s.position.set(0, (c.userData.height + 0.4) / k, 0); c.add(s); setTimeout(() => c.remove(s), 2500); }
+    else { c.userData.ctrl.jump(); bursts.push(...burst(scene, c.position.clone().setY(c.userData.height), ['#b8c8ff', '#ffffff'], 10, 1.4)); }
+    api.onPetAct?.(w.uid, w.doing + '-fim'); w.doing = null;
   }
   function setBubbles(w, n, emoji) {
     for (const s of w.bubbles) w.c.remove(s); w.bubbles = [];
@@ -442,6 +486,9 @@ export function farmScene(region, opts) {
     },
     petHappy(uid) { const w = walkers.find((x) => x.uid === uid); if (w) { w.c.userData.ctrl.happy(); w.happyT = 1.2; bursts.push(...burst(scene, w.c.position.clone().setY(w.c.userData.height + 0.2), ['#ff7ab8', '#ffffff', '#ffd25a'], 18, 2)); } },
     walkerPos(uid) { return walkers.find((x) => x.uid === uid)?.c.position || null; },
+    // o 🎁 em cima da árvore que tem presente
+    setGiftTree(id) { if (giftMark && giftMark.userData.id === id) return; if (giftMark) { giftMark.parent?.remove(giftMark); giftMark = null; } const r = id && resObjs.get(id); if (!r) return; const top = new THREE.Box3().setFromObject(r.g).max.y; const s = itemSprite('🎁', 1.0, '#ff5a8a'); const y0 = Math.min(top * 0.5, 2.4); s.position.set(r.g.position.x, y0, r.g.position.z); s.userData.y0 = y0; s.material.depthTest = false; s.renderOrder = 10; s.userData.id = id; s.userData.gift = true; world.add(s); giftMark = s; },
+    setWilds, wildList: () => [...wilds.values()], wildPos(id) { return wilds.get(id)?.c.position || null; },
     setSparkles: placeSparkles,
     takeThemeProp(id) { const g = themeFx?.picks.get(id); if (!g) return; bursts.push(...burst(scene, g.position.clone().setY(0.4), ['#ffffff', '#ffd25a', '#ff7ab8', '#7df9ff'], 30, 3)); g.visible = false; },
     setThemeAlive(ids) { if (!themeFx) return; for (const [id, g] of themeFx.picks) { const alive = ids.has(id); if (alive && !g.visible) { g.visible = true; bursts.push(...burst(scene, g.position.clone().setY(0.3), ['#ffffff', '#fff3a0'], 14, 2)); } else if (!alive) g.visible = false; } },
@@ -478,13 +525,14 @@ export function farmScene(region, opts) {
     // ---------- toque ----------
     pick(ray) {
       const lockHit = ray.intersectObjects(locks, false)[0]; if (lockHit) return { tipo: 'lote', key: lockHit.object.userData.lote, lock: true };
-      const targets = [...walkers.map((w) => w.c), ...sparkles, ...(themeFx ? [...themeFx.picks.values()] : []), ...(npc ? [npc] : []), kid, ...[...resObjs.values()].filter((o) => !o.locked).map((o) => o.g), ...[...obraObjs.values()].map((e) => e.g), ...pondObjs, ...locks];
+      const targets = [...[...wilds.values()].map((w) => w.c), ...walkers.map((w) => w.c), ...sparkles, ...(themeFx ? [...themeFx.picks.values()] : []), ...(npc ? [npc] : []), kid, ...[...resObjs.values()].filter((o) => !o.locked).map((o) => o.g), ...[...obraObjs.values()].map((e) => e.g), ...pondObjs, ...locks];
       const hits = ray.intersectObjects(targets, true);
       const shown = (o) => { for (let q = o; q && q !== world; q = q.parent) if (!q.visible) return false; return true; };
       for (const h of hits) {
         let o = h.object; if (!shown(o)) continue;
         if (o.userData.sparkle) return { tipo: 'brilho', obj: o };
         if (o.userData.lote) return { tipo: 'lote', key: o.userData.lote };
+        { let q = o; while (q && q !== world && q.userData.selvagem == null) q = q.parent; if (q && q !== world) return { tipo: 'selvagem', id: q.userData.selvagem, obj: q }; }
         while (o && o !== world && !walkers.some((w) => w.c === o) && o !== npc && o !== kid && !o.userData.tipo) o = o.parent;
         if (!o || o === world) continue;
         if (o === kid) return { tipo: 'eu', obj: kid };
@@ -590,10 +638,10 @@ export function farmScene(region, opts) {
             w.hitT -= dt; if (w.hitT < 0) { w.hitT = 0.9; ctrl.jump(); const col = { cortar: ['#c9a06a', '#8a6a44'], minerar: ['#c0c8d8', '#ffd27a'], regar: ['#8fd8ff', '#ffffff'], semear: ['#d9b070', '#8ee07a'], colher: ['#ff6a5a', '#8ee07a'], catar: [berry, '#8ee07a'], fundir: ['#ffb347', '#ff6a10'] }[w.job.tipo] || ['#ffffff']; bursts.push(...burst(scene, goal.clone().setY(0.6), col, 6, 1.6)); }
           }
         } else if (!full && w.happyT <= 0) {
-          if (w.wait > 0) { w.wait -= dt; ctrl.setWalking(0); }
+          if (w.wait > 0) { w.wait -= dt; ctrl.setWalking(0); if (w.doing) { doingFx(w, dt, t); if (w.wait <= 0) endDoing(w); } }
           else {
             const d = w.target.clone().sub(c.position); d.y = 0; const len = d.length();
-            if (len < 0.3) { w.wait = 1.5 + Math.random() * 3 + (w.eat || 0); if (w.eat) { ctrl.jump(); bursts.push(...burst(scene, c.position.clone().setY(0.3), ['#ff8a1c', '#8ee07a', '#8fd8ff'], 6, 1.2)); } newTarget(w); }
+            if (len < 0.3 || (w.pend && len < 0.7)) { w.wait = 1.5 + Math.random() * 3 + (w.eat || 0); if (w.eat) { ctrl.jump(); bursts.push(...burst(scene, c.position.clone().setY(0.3), ['#ff8a1c', '#8ee07a', '#8fd8ff'], 6, 1.2)); } if (w.pend) startDoing(w, w.pend); newTarget(w); }
             else { const before = c.position.clone(); stepAgent(c.position, w.target, 1.0, dt, w.r); if (c.position.distanceTo(before) < 0.002) newTarget(w); c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 5)); ctrl.setWalking(1); }
           }
         }
@@ -602,6 +650,13 @@ export function farmScene(region, opts) {
         ctrl.update(t, dt);
         const k = c.scale.x; w.bubbles.forEach((s, i) => { s.position.y = (c.userData.height + 0.45 + Math.sin(t * 3 + i) * 0.08) / k; });
       }
+      for (const w of wilds.values()) {
+        const c = w.c, ctrl = c.userData.ctrl;
+        if (w.wait > 0) { w.wait -= dt; ctrl.setWalking(0); }
+        else { const d = w.target.clone().sub(c.position); d.y = 0; if (d.length() < 0.3) { w.wait = 2.5 + Math.random() * 4; const zl = [...zonas]; const [cx, cz] = zoneCenter(zl[Math.floor(Math.random() * zl.length)]); w.target.set(cx + (Math.random() - 0.5) * 8, 0, cz + (Math.random() - 0.5) * 8); } else { const before = c.position.clone(); stepAgent(c.position, w.target, 0.55, dt, w.r); if (c.position.distanceTo(before) < 0.002) w.wait = 0.5, w.target.copy(c.position); c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 5)); ctrl.setWalking(1); } }
+        ctrl.update(t, dt); const k = c.scale.x; w.mark.position.y = (c.userData.height + 0.5 + Math.sin(t * 4) * 0.1) / k;
+      }
+      if (giftMark) { giftMark.position.y = giftMark.userData.y0 + Math.sin(t * 3) * 0.18; giftMark.material.rotation = Math.sin(t * 2) * 0.15; }
       sparkles.forEach((s, i) => { s.material.rotation = t + i; s.scale.setScalar(0.8 + Math.sin(t * 4 + i) * 0.15); });
       if (npc) { npc.userData.ctrl.update(t, dt); const f = kid.position.clone().sub(npc.position); npc.rotation.y = angTo(npc.rotation.y, Math.atan2(f.x, f.z), Math.min(1, dt * 3)); }
       if (trap) trap.update(t, dt);
@@ -950,6 +1005,20 @@ export function buildingModel(b, g, tipo, el, o = {}) {
     case 'cerca': for (const x of [-0.6, 0, 0.6]) b.m(g, GEO.box, wood, [x, 0.42, 0], [0.1, 0.84, 0.1]); for (const y of [0.3, 0.62]) b.m(g, GEO.box, wood, [0, y, 0], [1.35, 0.08, 0.05]); for (const x of [-0.6, 0, 0.6]) b.m(g, GEO.cone, wood, [x, 0.9, 0], [0.07, 0.12, 0.07], [0, Math.PI / 4, 0]); break;
     case 'flores': { const cols = ['#ff7ab8', '#ffd34d', '#ffffff', '#9a6aff', '#ff6a5a']; b.m(g, GEO.cyl, mat('#4a2e1c', { rough: 1 }), [0, 0.05, 0], [0.6, 0.1, 0.6]); for (let i = 0; i < 9; i++) { const a = i * 2.4, r = 0.15 + (i % 3) * 0.14; const fg = b.g(g, [Math.cos(a) * r, 0.08, Math.sin(a) * r]); b.m(fg, GEO.cyl, mat('#4f9d3a'), [0, 0.18, 0], [0.018, 0.36, 0.018]); for (let k = 0; k < 5; k++) { const aa = (k / 5) * Math.PI * 2; b.m(fg, GEO.sph, mat(cols[i % cols.length]), [Math.cos(aa) * 0.07, 0.37, Math.sin(aa) * 0.07], [0.06, 0.025, 0.06]).castShadow = false; } b.m(fg, GEO.sph, mat('#ffd34d'), [0, 0.38, 0], 0.04); } break; }
     case 'lanterna': { b.m(g, GEO.cyl, mat('#3a3a44', { metal: 0.6, rough: 0.4 }), [0, 0.9, 0], [0.05, 1.8, 0.05]); b.m(g, GEO.cyl, mat('#3a3a44', { metal: 0.6 }), [0, 0.04, 0], [0.18, 0.08, 0.18]); const lamp = b.m(g, GEO.sph, mat('#fff2b0', { glow: 1.8, emis: '#ffd36a' }), [0, 1.9, 0], 0.16); lamp.castShadow = false; b.m(g, GEO.cone, mat('#3a3a44', { metal: 0.6 }), [0, 2.08, 0], [0.22, 0.16, 0.22]); const pl = new THREE.PointLight('#ffd36a', 3, 5); pl.position.set(0, 1.85, 0); g.add(pl); break; }
+    case 'cama': { // caminha fofinha: estrado de madeira, colchão, travesseiro e cobertor listrado
+      b.m(g, GEO.box, dkw, [0, 0.12, 0], [1.05, 0.22, 0.78]); for (const [x, z] of [[-0.46, -0.33], [0.46, -0.33], [-0.46, 0.33], [0.46, 0.33]]) b.m(g, GEO.cyl, dkw, [x, 0.06, z], [0.05, 0.12, 0.05]);
+      b.m(g, GEO.box, wood, [-0.55, 0.36, 0], [0.08, 0.5, 0.8]);
+      b.m(g, GEO.sph, mat('#fff4f8', { rough: 0.9 }), [0.05, 0.27, 0], [0.5, 0.1, 0.36]);
+      b.m(g, GEO.sph, mat('#ffffff', { rough: 0.9 }), [-0.32, 0.36, 0], [0.16, 0.08, 0.26]);
+      const cob = mat('#ff8ab8', { rough: 0.85 }); b.m(g, GEO.box, cob, [0.2, 0.32, 0], [0.62, 0.05, 0.74]); for (const x of [0.02, 0.24, 0.46]) b.m(g, GEO.box, mat('#ffffff', { rough: 0.85 }), [x, 0.345, 0], [0.06, 0.02, 0.75]);
+      u.camaSpot = [0.05, 0]; break; }
+    case 'chuveiro': { // chuveiro quentinho: banheira redonda, cano e o chuveirinho
+      b.m(g, GEO.cyl, mat('#f4f8ff', { rough: 0.3 }), [0, 0.18, 0], [0.62, 0.36, 0.62]); b.m(g, GEO.cyl, mat('#8fd8ff', { rough: 0.1, op: 0.75 }), [0, 0.33, 0], [0.56, 0.04, 0.56]);
+      b.m(g, GEO.ring, mat('#ffffff', { rough: 0.3 }), [0, 0.36, 0], [0.62, 0.62, 3], [Math.PI / 2, 0, 0]);
+      b.m(g, GEO.cyl, steel, [-0.55, 1.0, 0], [0.04, 1.6, 0.04]); b.m(g, GEO.cyl, steel, [-0.32, 1.78, 0], [0.035, 0.5, 0.035], [0, 0, Math.PI / 2]);
+      b.m(g, GEO.cone, steel, [-0.08, 1.7, 0], [0.16, 0.16, 0.16], [Math.PI, 0, 0]);
+      b.m(g, GEO.sph, mat('#ff6a5a', { rough: 0.4 }), [-0.55, 0.9, 0.06], 0.05); b.m(g, GEO.sph, mat('#5ab8ff', { rough: 0.4 }), [-0.55, 0.9, -0.06], 0.05);
+      u.chuveiroSpot = [-0.05, 0]; break; }
     case 'banco': b.m(g, GEO.box, wood, [0, 0.42, 0], [1.3, 0.08, 0.42]); b.m(g, GEO.box, wood, [0, 0.72, -0.2], [1.3, 0.3, 0.06]); for (const x of [-0.55, 0.55]) { b.m(g, GEO.box, dkw, [x, 0.21, 0.12], [0.08, 0.42, 0.08]); b.m(g, GEO.box, dkw, [x, 0.4, -0.18], [0.08, 0.8, 0.08]); } break;
     case 'espantalho': { b.m(g, GEO.cyl, wood, [0, 0.8, 0], [0.05, 1.6, 0.05]); b.m(g, GEO.cyl, wood, [0, 1.15, 0], [0.04, 1.1, 0.04], [0, 0, Math.PI / 2]); b.m(g, GEO.box, mat('#d9534f', { kind: 'pele', seed: 2 }), [0, 1.0, 0], [0.45, 0.5, 0.22]); b.m(g, GEO.sph, mat('#f2d9a0', { rough: 0.9 }), [0, 1.55, 0], 0.2); b.m(g, GEO.cyl, mat('#e8c46a'), [0, 1.72, 0], [0.38, 0.03, 0.38]); b.m(g, GEO.cyl, mat('#e8c46a'), [0, 1.8, 0], [0.18, 0.16, 0.18]); for (const sx of [1, -1]) b.m(g, GEO.sph, mat('#2a1a14'), [sx * 0.07, 1.58, 0.18], 0.025); b.m(g, GEO.ring, mat('#2a1a14'), [0, 1.5, 0.19], [0.06, 0.04, 1], [0, 0, Math.PI]).castShadow = false; break; }
     case 'balanco': { for (const x of [-0.85, 0.85]) { b.m(g, GEO.cyl, wood, [x, 0.95, -0.3], [0.06, 2.0, 0.06], [0.28, 0, 0]); b.m(g, GEO.cyl, wood, [x, 0.95, 0.3], [0.06, 2.0, 0.06], [-0.28, 0, 0]); } b.m(g, GEO.cyl, wood, [0, 1.92, 0], [0.06, 1.8, 0.06], [0, 0, Math.PI / 2]); const sw = b.g(g, [0, 1.9, 0]); for (const x of [-0.25, 0.25]) b.m(sw, GEO.cyl, mat('#c9b48a'), [x, -0.6, 0], [0.012, 1.2, 0.012]); b.m(sw, GEO.box, mat('#e2403a'), [0, -1.2, 0], [0.6, 0.05, 0.25]); u.swing = sw; break; }

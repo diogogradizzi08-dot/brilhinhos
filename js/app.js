@@ -138,11 +138,15 @@ function go(name, arg) {
 
 // =========================== BATALHA (rodada 20) ===========================
 // bichos selvagens aparecem nos mundos; tocar abre a escolha de quem vai lutar
-const wildsView = (rid) => [...B.wildsIn(rid), ...B.bossesView(rid)].map((w) => ({ id: w.id, sp: w.sp, shiny: w.shiny, arch: SPECIES[w.sp].arch, chefe: !!w.chefe }));
+const wildsView = (rid) => [...B.wildsIn(rid), ...B.bossesView(rid)].map((w) => ({ id: w.id, sp: w.sp, shiny: w.shiny, arch: SPECIES[w.sp].arch, chefe: !!w.chefe, trancado: !!w.trancado }));
 const hpCol = (k) => (k > 0.5 ? '#5fd27a' : k > 0.2 ? '#ffc23a' : '#ff5a5a');
 function statRow(st) { return h('div', { class: 'stat-row' }, ...B.STATS.map((x) => h('span', { title: x.nome }, x.icone, ' ', String(st[x.id])))); }
 function wildModal(rid, id) {
   const w = B.findFoe(rid, id); if (!w) return toast('Ele já foi embora!');
+  if (w.trancado) return modal((box, close) => box.append(h('div', { class: 'big' }, '👑🔒'), h('h2', {}, `${w.nomeChefe}: o desafio final!`),
+    h('img', { class: 'catch-img', src: thumb(w.sp, { size: 192 }) }),
+    h('p', {}, `O chefe mora no fim do mapa. Abra todos os lotes desta fazendinha para enfrentar ele!`), h('p', { class: 'muted' }, `Faltam ${w.faltam} ${w.faltam === 1 ? 'lote' : 'lotes'} 🧱`),
+    h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: close }, 'Combinado!'))));
   const s = SPECIES[w.sp]; const st = B.statsFor(w.sp, w.nivel, w.seed);
   modal((box, close) => {
     box.append(h('h2', {}, w.chefe ? `👑 Chefe: ${w.nomeChefe}` : `❗ Um bicho selvagem apareceu!`),
@@ -186,10 +190,11 @@ function renderBatalha(sc, arg) {
   sc.classList.add('battle-screen');
   const card = (who) => {
     const f = () => (who === 'me' ? b.me : b.wild);
-    const bar = h('i'), num = h('small', { class: 'hpn' }), nm = h('b'), lv = h('span', { class: 'lvl-pill2' }), el = h('span');
-    const el0 = h('div', { class: 'bt-card ' + who }, h('div', { class: 'row' }, el, nm, h('div', { class: 'grow' }), lv), h('div', { class: 'hpbar' }, bar), who === 'me' ? num : null);
-    const draw = (hp = f().hp) => { const k = Math.max(0, hp / f().max); bar.style.width = k * 100 + '%'; bar.style.background = hpCol(k); num.textContent = `${Math.max(0, Math.round(hp))} / ${f().max}`; };
-    const set = () => { nm.textContent = (b.chefe && who === 'wild' ? '👑 ' : '') + f().nome; lv.textContent = 'Nv ' + f().nivel; el.textContent = ELEMENTS[f().el].icone; draw(); };
+    const bar = h('i'), num = h('small', { class: 'hpn' }), nm = h('b'), lv = h('span', { class: 'lvl-pill2' }), el = h('span'), sts = h('div', { class: 'bt-stats' }), mods = h('span', { class: 'bt-mods' });
+    const el0 = h('div', { class: 'bt-card ' + who }, h('div', { class: 'row' }, el, nm, mods, h('div', { class: 'grow' }), lv), h('div', { class: 'hpbar' }, bar), h('div', { class: 'row bt-foot' }, sts, h('div', { class: 'grow' }), who === 'me' ? num : null));
+    const draw = (hp = f().hp) => { const k = Math.max(0, hp / f().max); bar.style.width = k * 100 + '%'; bar.style.background = hpCol(k); num.textContent = `${Math.max(0, Math.round(hp))} / ${f().max}`;
+      mods.textContent = Object.entries(f().mods || {}).map(([st, m]) => `${B.STATS.find((x) => x.id === st).icone}${m.mult > 1 ? '⬆' : '⬇'}`).join(' '); };
+    const set = () => { nm.textContent = (b.chefe && who === 'wild' ? '👑 ' : '') + f().nome; lv.textContent = 'Nv ' + f().nivel; el.textContent = ELEMENTS[f().el].icone; sts.innerHTML = ''; sts.append(...['atq', 'def', 'vel'].map((k) => { const x = B.STATS.find((q) => q.id === k); return h('span', { title: x.nome }, x.icone, String(f().st[k])); })); draw(); };
     set(); return { el: el0, draw, set, anim(from, to) { return new Promise((res) => { const t0 = performance.now(); const step = (t) => { const k = Math.min(1, (t - t0) / 450); draw(from + (to - from) * k); if (k < 1) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); }); } };
   };
   const CW = card('wild'), CM = card('me');
@@ -197,19 +202,45 @@ function renderBatalha(sc, arg) {
   const panel = h('div', { class: 'bt-panel' });
   sc.append(CW.el, h('div', { class: 'grow passthru' }), h('div', { class: 'bt-bottom' }, CM.el, msg, panel));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // o número do dano (ou da cura) subindo em cima do bicho
+  const popNum = (k, txt, col) => { const c = arena.creature(k); if (!c) return; const p = toScreen(c, c.userData.height + 0.3); const el = h('div', { class: 'dmg-pop', style: `left:${p.x}px;top:${p.y}px;color:${col}` }, txt); document.body.append(el); setTimeout(() => el.remove(), 1100); };
+  arena.onWobble = (n) => { msg.textContent = ['1…', '1… 2…', '1… 2… 3!'][n - 1] || ''; play('pop'); };
   let busyNow = false;
   const say = async (t, ms = 900) => { msg.textContent = t; await wait(ms); };
   // tocar os acontecimentos do turno: animação, mensagem e barra de vida
+  // o botão DESVIAR!: um anel vai fechando; tocar quando ele fica verde faz o bichinho escapar do golpe
+  let dodgeEl = null;
+  function askDodge({ golpe }) {
+    return new Promise((res) => {
+      const m = B.MOVES[golpe]; const win = B.dodgeWindow(b), T = 1.25; // segundos até a hora certa
+      msg.textContent = `${b.wild.nome} vai usar ${m.icone} ${m.nome}! Toque no verde!`;
+      const ring = h('i', { class: 'dg-ring' }); const el = h('div', { class: 'dodge', role: 'button', 'aria-label': 'Desviar' }, h('div', { class: 'dg-core' }, ring, h('b', {}, 'DESVIAR!')));
+      const t0 = performance.now(); let done = false, raf = 0; const el2 = () => (performance.now() - t0) / 1000;
+      const end = (q) => { if (done) return; done = true; cancelAnimationFrame(raf); clearTimeout(lim); el.classList.add(q === 2 ? 'good' : q === 1 ? 'near' : 'bad'); setTimeout(() => el.remove(), 180); dodgeEl = null; res(q); };
+      const step = () => { const off = el2() - T; ring.style.transform = `scale(${Math.max(0.7, 1 - off * 1.35)})`; el.classList.toggle('now', Math.abs(off) <= win); if (!done) raf = requestAnimationFrame(step); };
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); if (el2() < 0.25) return; const q = B.dodgeQuality(el2() - T, win); play(q === 2 ? 'collect' : 'pop'); end(q); });
+      const lim = setTimeout(() => end(0), (T + win * 2) * 1000);
+      dodgeEl = { stop: () => end(0) }; document.body.append(el); step();
+    });
+  }
   async function playEvents(evs, hpBefore) {
     let hpMe = hpBefore.me, hpW = hpBefore.wild;
     for (const e of evs) {
       if (e.tipo === 'golpe') {
         const mv = B.MOVES[e.golpe]; const atk = e.quem; const def = atk === 'me' ? 'wild' : 'me';
-        await say(`${e.nome} usou ${mv.icone} ${mv.nome}!`, 350); play('whoosh');
-        await arena.attack(atk, mv.el);
+        if (e.semFolego) await say(`${b.me.nome} está recuperando o fôlego! 😮‍💨`, 700);
+        await say(`${e.nome} usou ${mv.icone} ${mv.nome}!`, 350); play(mv.tipo === 'cura' ? 'heart' : mv.tipo ? 'wobble' : 'whoosh');
+        const golpeando = arena.attack(atk, mv);
+        if (e.desviou) { await wait(mv.anim === 'rapido' ? 0 : 130); play('dodge'); popNum(def, 'Desviou!', '#7df9ff'); await Promise.all([golpeando, arena.dodge(def)]); await say(def === 'me' ? `${b.me.nome} desviou do golpe! 💨` : `${b.wild.nome} desviou! 😮`, 800); continue; }
+        await golpeando;
         if (e.errou) { await arena.miss(def); await say('Errou! 💨', 700); continue; }
+        if (e.efeito === 'cura') { popNum(atk, '+' + e.valor, '#5fd27a'); if (atk === 'me') { await CM.anim(hpMe, hpMe + e.valor); hpMe += e.valor; } else { await CW.anim(hpW, hpW + e.valor); hpW += e.valor; } await say(`${e.nome} recuperou ${e.valor} de vida! 💖`, 800); continue; }
+        if (e.efeito === 'buff') { CM.draw(hpMe); CW.draw(hpW); await say(`${e.nome} ficou com mais ${B.STATS.find((x) => x.id === e.stat).nome.toLowerCase()}! ${mv.icone}⬆`, 900); continue; }
+        if (e.efeito === 'debuff') { CM.draw(hpMe); CW.draw(hpW); const alvo = def === 'me' ? b.me.nome : b.wild.nome; await say(e.stat === 'vel' ? `${alvo} ficou lento! 🐌` : `${alvo} ficou com menos força! ⬇`, 900); continue; }
+        popNum(def, '-' + e.dmg, e.tm > 1 ? '#ffb03c' : '#ff5a5a'); if (e.tm > 1 || e.crit) arena.shake(0.14, 0.35);
         play('bell', e.tm > 1 || e.crit); await arena.hit(def, mv.el, e.tm > 1 || e.crit); // levou o golpe: o sininho toca (mais forte no golpe super forte)
         if (def === 'me') { const to = hpMe - e.dmg; await CM.anim(hpMe, Math.max(0, to)); hpMe = Math.max(0, to); } else { const to = hpW - e.dmg; await CW.anim(hpW, Math.max(0, to)); hpW = Math.max(0, to); }
+        if (e.raspao) await say('Quase! Pegou só de raspão! 😅', 750);
         if (e.crit) await say('Golpe certeiro! ⭐', 650);
         if (e.tm > 1) await say('Foi super forte! 💥', 750); else if (e.tm < 1) await say('Foi fraquinho... 😅', 750);
       } else if (e.tipo === 'disco') {
@@ -227,8 +258,13 @@ function renderBatalha(sc, arg) {
   }
   async function doTurn(action) {
     if (busyNow || b.fim) return; busyNow = true; panel.classList.add('off');
-    const before = { me: b.me.hp, wild: b.wild.hp }; const evs = B.turn(b, action);
-    await playEvents(evs, before);
+    // o turno anda em passos: mostra o que aconteceu, espera o DESVIAR e segue
+    const passo = B.turnSteps(b, action); let q = 0;
+    for (;;) {
+      const i = b.log.length, before = { me: b.me.hp, wild: b.wild.hp }; const r = passo.next(q);
+      await playEvents(b.log.slice(i), before);
+      if (r.done) break; q = await askDodge(r.value);
+    }
     if (b.fim === 'venceu' && b.wild.hp <= 0) { play('collect'); await arena.faint('wild'); }
     busyNow = false; panel.classList.remove('off');
     if (b.fim) return finish();
@@ -247,10 +283,10 @@ function renderBatalha(sc, arg) {
   function showMoves() {
     panel.innerHTML = '';
     for (const id of b.me.moves) {
-      const m = B.MOVES[id]; const rec = b.me.rec[id] || 0; const tm = B.typeMul(m.el, b.wild.el);
-      const tip = tm > 1 ? 'forte contra ele! 💪' : tm < 1 ? 'fraco contra ele' : '';
-      panel.append(h('button', { class: 'bt-btn move', disabled: rec > 0, style: `--mc:${m.el === 'normal' ? '#c8d2ea' : ELEMENTS[m.el].cores[0]}`, onclick: () => { play('tap'); doTurn({ tipo: 'golpe', id }); } },
-        h('span', {}, m.icone), h('b', {}, m.nome), h('small', {}, rec > 0 ? `descansando (${rec})` : `força ${m.pow}${tip ? ' · ' + tip : ''}`)));
+      const m = B.MOVES[id]; const rec = b.me.rec[id] || 0; const tm = m.pow ? B.typeMul(m.el, b.wild.el) : 1; const st = B.powStars(m);
+      const sub = rec > 0 ? `⏳ descansando (${rec})` : m.desc ? m.desc : tm > 1 ? 'forte contra ele! 💪' : tm < 1 ? 'fraco contra ele 😟' : m.el === 'normal' ? 'golpe de corpo' : `golpe de ${ELEMENTS[m.el].nome}`;
+      panel.append(h('button', { class: 'bt-btn move' + (tm > 1 && !rec ? ' super' : ''), disabled: rec > 0, style: `--mc:${m.el === 'normal' ? (m.tipo ? '#8a7aff' : '#9aa8c8') : ELEMENTS[m.el].cores[0]}`, onclick: () => { play('tap'); doTurn({ tipo: 'golpe', id }); } },
+        h('span', {}, m.icone), h('b', {}, m.nome), st ? h('i', { class: 'pow-stars' }, '⭐'.repeat(st)) : h('i', { class: 'pow-stars' }, '✨ especial'), h('small', {}, sub)));
     }
     panel.append(h('button', { class: 'bt-btn bt-back', onclick: () => { play('tap'); showMain(); } }, '⬅'));
   }
@@ -259,7 +295,7 @@ function renderBatalha(sc, arg) {
     for (const id of ['disco', 'disco2']) {
       const n = G.count(id); const p = B.catchChance(b, id);
       panel.append(h('button', { class: 'bt-btn move disc-' + id, disabled: !n, onclick: () => { play('tap'); doTurn({ tipo: 'disco', item: id }); } },
-        h('span', {}, ITEMS[id].emoji), h('b', {}, `${ITEMS[id].nome} (${n})`), h('small', {}, n ? B.chanceWord(p) : 'faça na 🛠️ Bancada')));
+        h('span', {}, ITEMS[id].emoji), h('b', {}, `${ITEMS[id].nome} (${n})`), n ? h('div', { class: 'chance-meter' }, h('i', { style: `width:${Math.round(p * 100)}%;background:${p >= 0.55 ? '#5fd27a' : p >= 0.3 ? '#ffc23a' : '#ff7a5a'}` })) : null, h('small', {}, n ? B.chanceWord(p) : 'faça na 🛠️ Bancada')));
     }
     panel.append(h('small', { class: 'bt-hint' }, 'Dica: com menos vida, fica mais fácil de pegar!'), h('button', { class: 'bt-btn bt-back', onclick: () => { play('tap'); showMain(); } }, '⬅'));
   }
@@ -289,7 +325,7 @@ function renderBatalha(sc, arg) {
     }, { locked: true });
   }
   showMain();
-  cleanup = () => { sc.classList.remove('battle-screen'); document.body.classList.remove('battling'); };
+  cleanup = () => { dodgeEl?.stop(); sc.classList.remove('battle-screen'); document.body.classList.remove('battling'); };
 }
 
 // =========================== MAPA (mundo aberto) ===========================
@@ -817,6 +853,8 @@ function renderFazenda(sc, arg) {
     if (G.isCold(r.id)) alerts.append(alert('🥶', 'Que frio! Construa uma fogueira', 'warn', () => openShop('sobrev')));
     if (am.length && !cs.ok) alerts.append(alert(cs.vazio ? '🧺' : cs.fome ? '🧺' : '💧', cs.vazio ? 'Cesta vazia' : cs.fome ? 'Falta o comedouro' : 'Falta o bebedouro', 'warn', () => { const m = G.missions().find((x) => x.rid === r.id && x.tipo === 'construir'); if (cs.vazio) return fillModal(r); if (m) missionModal(m); }));
     else if (cs.com) alerts.append(alert('🧺', `Cesta ${cs.comida}/${cs.cap}`, '', () => fillModal(r)));
+    // manhã, tarde e noite: tocar pula para o próximo período
+    { const dc = alert('', '', 'day', () => { play('tap'); farm.nextPeriod(); setTimeout(paintDay, 50); }); alerts.append(dc); paintDay(dc); }
     if (tema) alerts.append(alert(THEMES[tema].icone, THEMES[tema].nome, 'theme', () => themeModal(tema)));
     if (!g.salvo) alerts.append(h('button', { class: 'alert-btn sos', onclick: () => goNpc() }, h('img', { src: thumb(0, { npc: r.resgate, size: 96 }) }), h('span', {}, `Ajude ${r.resgate.quem}!`)));
     info.append(alerts);
@@ -1148,9 +1186,9 @@ function renderFazenda(sc, arg) {
       return;
     }
     // bicho selvagem: um toque perto dele (ou do "!") já conta — ele anda e é pequeno
-    if (hit.tipo !== 'selvagem') { let bw = null, bd = 80; for (const w of farm.wildList()) { for (const dy of [w.c.userData.height * 0.5, w.c.userData.height + 0.5]) { const p = toScreen(w.c, dy); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; bw = w; } } } if (bw) hit = { tipo: 'selvagem', id: bw.id, obj: bw.c }; }
+    if (hit.tipo !== 'selvagem') { let bw = null, bd = ['chao', 'longe', 'lote'].includes(hit.tipo) ? 80 : 40; for (const w of farm.wildList()) { for (const dy of [w.c.userData.height * 0.5, w.c.userData.height + 0.5]) { const p = toScreen(w.c, dy); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; bw = w; } } } if (bw) hit = { tipo: 'selvagem', id: bw.id, obj: bw.c }; }
     // os companheiros são pequenos: um toque perto deles conta como toque neles
-    if (!['brilho', 'npc', 'bolha', 'amigo', 'eu', 'lote'].includes(hit.tipo) || (hit.tipo === 'lote' && !hit.lock)) {
+    if (!['brilho', 'npc', 'bolha', 'amigo', 'eu', 'lote', 'selvagem'].includes(hit.tipo) || (hit.tipo === 'lote' && !hit.lock)) {
       let best = null, bd = ['chao', 'longe', 'lote'].includes(hit.tipo) ? 56 : 24;
       for (const w of farm.walkers) { const p = toScreen(w.c, w.c.userData.height * 0.5); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; best = w; } }
       if (best) hit = { tipo: 'amigo', walker: best, obj: best.c };
@@ -1169,7 +1207,10 @@ function renderFazenda(sc, arg) {
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
   const wheel = (e) => farm.zoomBy(e.deltaY > 0 ? 1.08 : 0.92);
   cv.addEventListener('pointerdown', pd); window.addEventListener('pointermove', pm); window.addEventListener('pointerup', pu); window.addEventListener('pointercancel', pu); cv.addEventListener('wheel', wheel, { passive: true });
+  // o botãozinho do período (☀️ Manhã · 🌇 Tarde · 🌙 Noite)
+  function paintDay(el = $('.alert-btn.day')) { if (!el) return; const p = farm.periodo(); const [ico, nome] = { manha: ['☀️', 'Manhã'], tarde: ['🌇', 'Tarde'], noite: ['🌙', 'Noite'] }[p]; if (el.dataset.p === p) return; el.dataset.p = p; el.innerHTML = ''; el.append(ico, h('span', {}, nome)); el.title = `${nome} (toque para passar o tempo)`; }
   function sync() {
+    paintDay();
     // o que os bichos acabaram de fazer: os itens voam até a mochila
     for (const d of G.takeDone()) {
       if (d.rid !== r.id) continue; farm.finishTimer('p' + d.uid); farm.petHappy(d.uid);
@@ -1195,6 +1236,8 @@ function renderFazenda(sc, arg) {
     farm.setObras(obrasView(r.id));
     farm.setForno(G.amigosEm(r.id).some((a) => a.task?.tipo === 'fundir'));
     const cs = G.cochoState(r.id); farm.setNeeds(cs.fome, cs.sede);
+    // com fome ou sede, de vez em quando um bichinho faz barulhinho (e pula) para chamar você
+    if ((cs.fome || cs.sede) && G.amigosEm(r.id).length && Date.now() - (farm.lastNeedSound || 0) > 22000) { farm.lastNeedSound = Date.now(); play(cs.fome ? 'fome' : 'sede'); const am2 = G.amigosEm(r.id); const a = am2[Math.floor(Math.random() * am2.length)]; if (a) farm.petHappy?.(a.uid); }
     if (tema) farm.setThemeAlive(new Set([...(farm.themeIds?.() || [])].filter((id) => G.themePropAlive(r.id, id))));
     if (S().missaoNova || Math.random() < 0.2) G.fillMissions(r.id);
     drawUi(); if (mode === 'edit' && !objDrag) drawBuild();

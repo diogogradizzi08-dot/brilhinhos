@@ -333,6 +333,12 @@ function cuteColors(ctx, kind, famObj, npc) {
 }
 
 // ---------- rosto: olhos de anime, nariz, boca, bochechas ----------
+// boquinha sorrindo em cima de uma cabeça oval (altura ry, fundo rz), para quem não tem focinho nem bico
+function smile(ctx, head, y, ry, rz, size, color = '#3a2026') {
+  if (ctx.b.sil) return;
+  const z = rz * Math.sqrt(Math.max(0, 1 - (y / ry) ** 2));
+  ctx.b.m(head, ARC(), mat(color, { rough: 0.5 }), [0, y, z * 0.99], [size, size * 0.85, size], [Math.min(0.7, Math.max(0, -y / ry)), 0, Math.PI]).castShadow = false;
+}
 function cuteFace(ctx, head, hr, o = {}) {
   const { b, stage } = ctx;
   const ex = hr * (o.ex ?? 0.36), ey = hr * (o.ey ?? 0.04), big = (stage === 0 ? 1.15 : 1) * (o.eye ?? 1);
@@ -681,7 +687,7 @@ function buildCuteSea(ctx, kind) {
     const jelly = kind === 'aguaviva'; ctx.anim.float = 0.7;
     head = b.g(body, [0, y + 0.35, 0]); hr = 0.42 * s;
     b.m(head, jelly ? G.dome : G.sph, jelly ? mat(ctx.c1, { op: 0.82, rough: 0.2, glow: 0.25, emis: ctx.c1 }) : ctx.furM, [0, jelly ? -hr * 0.1 : 0, 0], jelly ? [hr * 1.1, hr * 1.05, hr * 1.1] : [hr, hr * 1.02, hr * 0.95]);
-    cuteFace(ctx, head, hr, { ey: jelly ? 0.12 : -0.08 });
+    if (jelly) { cuteFace(ctx, b.g(head, [0, 0, hr * 0.16]), hr, { ey: 0.3, blush: false }); smile(ctx, head, hr * 0.1, hr * 1.05, hr * 1.12, hr * 0.12); } else cuteFace(ctx, head, hr, { ey: -0.08 }); if (!jelly) smile(ctx, head, -hr * 0.42, hr * 1.02, hr * 0.95, hr * 0.12);
     if (!b.sil && !jelly) for (let i = 0; i < 4; i++) b.m(head, G.sph, ctx.darkM, [Math.cos(i * 1.6) * hr * 0.6, hr * 0.55, -hr * 0.4 + Math.sin(i) * 0.05], hr * 0.08).castShadow = false;
     ctx.anim.tentacles = [];
     const n = jelly ? 6 : 8;
@@ -707,7 +713,7 @@ function buildCuteSea(ctx, kind) {
     const pts = []; for (let i = 0; i <= 28; i++) { const a = (i / 28) * Math.PI * 3.2; const r = 0.36 * s * Math.exp(-0.2 * a); pts.push(V(0, y + 0.3 * s + Math.sin(a) * r, -0.1 * s + Math.cos(a) * r)); }
     b.m(body, taperTube(pts, 0.2 * s, 0.025 * s, 64), sm);
     hr = 0.24 * s * (stage === 0 ? 1.12 : 1); head = b.g(body, [0, y + 0.22 * s, 0.32 * s]);
-    b.m(head, G.sph, ctx.bellyM, [0, 0, 0], [hr * 1.05, hr * 0.95, hr * 0.8]); cuteFace(ctx, head, hr, { ey: 0.15 });
+    b.m(head, G.sph, ctx.bellyM, [0, 0, 0], [hr * 1.05, hr * 0.95, hr * 0.8]); cuteFace(ctx, head, hr, { ey: 0.15 }); smile(ctx, head, -hr * 0.2, hr * 0.95, hr * 0.8, hr * 0.12);
     ctx.anim.tentacles = []; for (let i = 0; i < 6; i++) { const a = (i / 5 - 0.5) * 2.2; const g = b.g(head, [Math.sin(a) * hr * 0.6, -hr * 0.55, hr * 0.25]); b.m(g, taperTube([V(0, 0, 0), V(Math.sin(a) * 0.06 * s, -0.14 * s, 0.06 * s), V(Math.sin(a) * 0.1 * s, -0.26 * s, 0.02 * s)], 0.035 * s, 0.015 * s), ctx.bellyM); ctx.anim.tentacles.push({ g, ph: i }); }
     ctx.anim.head = head; collar(ctx, head, V(0, -hr * 0.6, 0), hr * 0.7);
     return { height: y + 0.86 * s, head, headR: hr, top: V(0, hr * 0.9, 0), back: [V(0, y + 0.66 * s, -0.1 * s)], backParent: body, tailTip: null, tailParent: body, footR: 0.65 };
@@ -718,7 +724,11 @@ function buildCuteSea(ctx, kind) {
   b.m(body, G.sph, ctx.furM, [0, y, 0], [Wd, Ht, L]); b.m(body, G.sph, ctx.bellyM, [0, y - Ht * 0.3, L * 0.1], [Wd * 0.8, Ht * 0.68, L * 0.85]);
   head = b.g(body, [0, y + Ht * 0.1, L * 0.45]); hr = Ht * 1.05;
   const face = b.g(head, [0, 0, 0]); cuteFace(ctx, face, Math.max(hr, 0.26), { ex: kind === 'arraia' ? 0.5 : 0.42, ey: kind === 'arraia' ? 0.5 : 0.12, yaw: 0.6, flat: kind === 'arraia' ? 0.5 : 0.9 });
-  if (kind === 'golfinho' || boto) { b.m(head, G.sph, ctx.furM, [0, -hr * 0.24, L * 0.6], [Wd * 0.3, Ht * 0.22, L * 0.17]); } // focinho pequenininho (o nariz gigante ficava feio)
+  if (kind === 'peixe' || kind === 'arraia') { const mg = b.g(body, [0, y, 0]); smile(ctx, mg, -Ht * 0.18, Ht, L, kind === 'arraia' ? 0.06 * s : 0.05 * s); }
+  if (kind === 'golfinho' || boto) { // focinho de golfinho de verdade, mas curtinho e redondo, com um sorriso
+    b.m(head, G.sph, ctx.furM, [0, -hr * 0.22, L * 0.66], [Wd * 0.34, Ht * 0.25, L * 0.25]);
+    b.m(head, G.sph, ctx.bellyM, [0, -hr * 0.3, L * 0.68], [Wd * 0.28, Ht * 0.14, L * 0.22]);
+    if (!b.sil) b.m(head, ARC(), mat('#3a2026'), [0, -hr * 0.27, L * 0.86], [Wd * 0.22, Ht * 0.14, Wd * 0.2], [0.15, 0, Math.PI]).castShadow = false; }
   if (boto && !b.sil) { // o boto-cor-de-rosa da lenda usa chapéu branco
     const hm = mat('#fbfbf4', { rough: 0.7 }); const hg = b.g(body, [0, y + Ht * 0.92, L * 0.3], [-0.15, 0, 0.12]);
     b.m(hg, G.cyl, hm, [0, 0, 0], [0.22 * s, 0.018, 0.22 * s]); b.m(hg, G.cyl, hm, [0, 0.07 * s, 0], [0.13 * s, 0.14 * s, 0.13 * s]); b.m(hg, G.cyl, mat('#3a2a3a', { rough: 0.6 }), [0, 0.03 * s, 0], [0.135 * s, 0.03 * s, 0.135 * s]); }
@@ -758,7 +768,7 @@ function buildCuteBug(ctx, kind) {
   if (kind === 'mariposa') { // borboleta
     ctx.anim.float = 0.55; const y = 0.55;
     b.m(body, G.sph, ctx.darkM, [0, y, -0.05], [0.1 * s, 0.1 * s, 0.3 * s]); const hr = 0.24 * s; const head = b.g(body, [0, y + 0.05, 0.28 * s]); b.m(head, G.sph, ctx.furM, [0, 0, 0], hr);
-    cuteFace(ctx, head, hr, {}); for (const sx of [1, -1]) b.limb(head, ctx.darkM, V(sx * hr * 0.3, hr * 0.8, 0), V(sx * hr * 0.7, hr * 1.6, -hr * 0.2), 0.012);
+    cuteFace(ctx, head, hr, {}); smile(ctx, head, -hr * 0.32, hr, hr, hr * 0.14); for (const sx of [1, -1]) b.limb(head, ctx.darkM, V(sx * hr * 0.3, hr * 0.8, 0), V(sx * hr * 0.7, hr * 1.6, -hr * 0.2), 0.012);
     for (const sx of [1, -1]) { const g = b.g(body, [sx * 0.06, y + 0.05, 0], [0, 0, sx * 0.55]); const wm = mat(ctx.c1, { rough: 0.5, glow: 0.15, emis: ctx.c1 }); b.m(g, SHAPES.mothWing, wm, [0, 0, 0], [sx * 0.55 * s, 0.55 * s, 1], [-Math.PI / 2 + 0.2, 0, 0]); b.m(g, SHAPES.mothWing2, mat(ctx.c3, { rough: 0.5 }), [0, 0, 0], [sx * 0.5 * s, 0.5 * s, 1], [-Math.PI / 2 + 0.2, 0, 0]); if (!b.sil) b.m(g, G.sph, mat('#ffffff'), [sx * 0.32 * s, 0.03, 0.12 * s], [0.06 * s, 0.01, 0.06 * s]).castShadow = false; ctx.anim.wings.push({ g, sx, axisZ: false, flap: 0.6 }); }
     return { height: y + 0.4, head, headR: hr, top: V(0, hr * 0.9, 0), back: [V(0, y + 0.1, -0.1)], backParent: body, tailTip: null, tailParent: body, footR: 0.6 };
   }
@@ -771,7 +781,7 @@ function buildCuteBug(ctx, kind) {
   if (!crab && !tri && !b.sil) { b.m(body, G.box, ctx.darkM, [0, y + H * 0.45, 0], [0.012, 0.02, D * 1.9]).castShadow = false; for (let i = 0; i < 6; i++) { const a = i * 1.1 + 0.4, r = 0.55; b.m(body, G.sph, mat('#1a1a1e'), [Math.cos(a) * W * r * (i % 2 ? 1 : -1), y + H * 0.55, Math.sin(a) * D * 0.5], [0.05 * s, 0.02 * s, 0.05 * s]).castShadow = false; } }
   const hr = (crab ? 0.2 : 0.22) * s; const head = b.g(body, [0, y + (crab ? H * 0.5 : 0.02), D * (crab ? 0.6 : 0.85)]);
   if (crab) { for (const sx of [1, -1]) { b.limb(body, ctx.furM, V(sx * 0.1 * s, y + H * 0.5, D * 0.6), V(sx * 0.12 * s, y + H + 0.16 * s, D * 0.7), 0.025); } const eh = b.g(body, [0, y + H + 0.16 * s, D * 0.7]); cuteFace(ctx, eh, hr, { ex: 0.6, ey: 0, flat: 0.2, blush: false }); b.m(head, ARC(), mat('#3a2026'), [0, -0.02, 0.02], hr * 0.25, [0, 0, Math.PI]).castShadow = false; for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 0.9, y, D * 0.6], [0, 0, 0]); b.m(g, G.sph, ctx.furM, [sx * 0.06, 0.04, 0.12], [0.1 * s, 0.08 * s, 0.12 * s]); b.m(g, G.cone, ctx.furM, [sx * 0.1, 0.06, 0.24], [0.05, 0.12, 0.04], [Math.PI / 2, 0, sx * 0.3]); ctx.anim.wings.push({ g, sx, flap: 0.15, slow: true }); } }
-  else { if (tri) b.m(head, G.dome, ctx.furM, [0, -0.02, 0], [hr * 1.5, hr * 0.85, hr * 1.1]); else b.m(head, G.sph, ctx.darkM, [0, 0, 0], [hr, hr * 0.9, hr * 0.9]); cuteFace(ctx, head, hr, { ey: tri ? 0.15 : 0 }); for (const sx of [1, -1]) b.limb(head, ctx.darkM, V(sx * hr * 0.3, hr * 0.7, 0), V(sx * hr * 0.7, hr * 1.4, hr * 0.2), 0.012); }
+  else { if (tri) b.m(head, G.dome, ctx.furM, [0, -0.02, 0], [hr * 1.5, hr * 0.85, hr * 1.1]); else b.m(head, G.sph, ctx.darkM, [0, 0, 0], [hr, hr * 0.9, hr * 0.9]); if (tri) { cuteFace(ctx, b.g(head, [0, 0, hr * 0.2]), hr, { ey: 0.36, blush: false }); smile(ctx, head, hr * 0.14, hr * 0.85, hr * 1.1, hr * 0.13); } else cuteFace(ctx, head, hr, { ey: 0 }); if (!tri) smile(ctx, head, -hr * 0.34, hr * 0.9, hr * 0.9, hr * 0.14, '#ffd0dc'); for (const sx of [1, -1]) b.limb(head, ctx.darkM, V(sx * hr * 0.3, hr * 0.7, 0), V(sx * hr * 0.7, hr * 1.4, hr * 0.2), 0.012); }
   for (let i = 0; i < 3; i++) for (const sx of [1, -1]) { const g = b.g(body, [sx * W * 0.8, y * 0.6, D * (0.3 - i * 0.35)]); b.limb(g, ctx.darkM, V(0, 0, 0), V(sx * 0.12, -y * 0.55, 0), 0.02); ctx.anim.legs.push({ g, ph: i + (sx > 0 ? 0 : Math.PI) }); }
   ctx.anim.head = head;
   return { height: y + H + (crab ? 0.35 : 0.2), head, headR: hr, top: V(0, hr * 0.9, 0), back: [V(0, y + H, 0)], backParent: body, tailTip: null, tailParent: body, footR: Math.max(W, D) * 1.8 };
@@ -1198,7 +1208,7 @@ function elementParts(ctx, R) {
       break; }
     case 'agua': {
       const fm = mat('#9fe0ff', { rough: 0.3, op: 0.85, glow: 0.3, emis: '#6ff0ff' });
-      if (!['peixe', 'arraia', 'serpente', 'enguia'].includes(ctx.arch)) { if (!alt) b.m(head, SHAPES.fin, fm, [0, hr * 0.7, -hr * 0.2], [hr * 1.1, hr * 1.1, 1], [0, Math.PI / 2, 0.3]); for (const p of backs) b.m(backP, SHAPES.fin, fm, p.toArray(), [0.35 + stage * 0.1, 0.35 + stage * 0.1, 1], [0, Math.PI / 2, 0]); }
+      if (!['peixe', 'arraia', 'serpente', 'enguia', 'boto', 'megalodon', 'plesiossauro', 'amonite', 'polvo', 'aguaviva', 'tubarao'].includes(ctx.arch)) { if (!alt) b.m(head, SHAPES.fin, fm, [0, hr * 0.7, -hr * 0.2], [hr * 1.1, hr * 1.1, 1], [0, Math.PI / 2, 0.3]); for (const p of backs) b.m(backP, SHAPES.fin, fm, p.toArray(), [0.35 + stage * 0.1, 0.35 + stage * 0.1, 1], [0, Math.PI / 2, 0]); }
       if (stage === 2) orbit(ctx, ctx.body, 5, R.height * 0.5, R.footR, (g, i) => b.m(g, G.sph, mat('#cdf3ff', { op: 0.5, rough: 0.1 }), [0, 0, 0], 0.06 + (i % 2) * 0.03));
       break; }
     case 'fogo': {
@@ -1366,6 +1376,7 @@ const CREST = {
 CREST.trovao = CREST.eletrico;
 function altCrest(ctx, R) {
   if (ctx.npc || !R.head) return false;
+  if (CUTE_PLAN[ctx.kind] === 'sea') return true; // bicho do mar não leva enfeite na cabeça (a concha ficava feia no golfinho)
   const opts = CREST[ctx.el]; if (!opts) return false;
   const v = famHash(ctx.fam, 3) % (opts.length + 1); if (v === 0) return false; // 0 = o enfeite clássico do elemento
   opts[v - 1](ctx, R.head, R.headR, R.top.clone(), 1 + ctx.stage * 0.22); return true;

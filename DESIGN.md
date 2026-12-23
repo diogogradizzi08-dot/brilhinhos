@@ -372,3 +372,30 @@ companheiros, apelidos e o guia Raiozinho nos primeiros passos.
 - **Treino** 💪 na ficha: Mel da Vida, Suco de Força, Chá do Escudo, Bala de Vento (Bancada) — +1 no atributo para sempre, até 10 vezes cada.
 - **Caminha** 🛏️ e **Chuveiro Quentinho** 🚿 (construções): os bichos tiram soneca (💤, +experiência) e tomam banho com vapor; depois do banho se arrumam sozinhos e ficam brilhando ✨ (+carinho).
 - **Presente na árvore** 🎁: de 4 em 4 minutos aparece um presente pendurado numa árvore; quem cortar (você ou o bicho) ganha discos, comidas de treino ou frutas.
+
+## Rodada 21 — equilíbrio, atributos na batalha, golfinho e dia/noite
+
+- **Equilíbrio**: o nível dos selvagens acompanha a **equipe** (média dos 3 bichos de nível mais alto), não o nível do jogador (na v16 um jogador com bichos nível 11–12 via selvagens nível 26 na Floresta). Cada mundo puxa um pouco: Floresta ≈ −1 até Cosmo ≈ +3, crescendo devagar com a equipe fraca. Selvagens fortes demais da versão antiga somem sozinhos. Mais vida para todos (lutas de 2–3 turnos com selvagem, 6–12 com chefe). O chefe cresce com a equipe: raro e Jovem no começo, épico e Adulto depois, lendário no fim; 1,6× vida. Medido por simulação (`$TEMP/sim.mjs`, centenas de lutas): selvagens vencíveis em todo mundo; chefes da Floresta ao Cânion vencíveis, o do Cosmo é o desafio final (~1 em 3 com equipe treinada).
+- **Atributos na batalha**: o cartão de cada bicho mostra ⚔️ 🛡️ 💨.
+- **Sininho** quando o bicho leva um golpe (mais forte no super forte); bichos se mexendo e um pouco menores na arena.
+- **Golfinho/boto**: focinho de golfinho curtinho e redondo, com sorriso.
+- **Manhã, tarde e noite** na fazendinha: ciclo de 10 min (☀️ manhã → 🌇 pôr do sol → 🌙 noite escura com vaga-lumes, estrelas e lua); o botão do período no topo pula para o próximo. À noite mais bichos vão para a caminha. A exposição da câmera vem de `scene.userData.exposure`.
+
+## Rodada 22 — batalha melhorada e o chefe no fim do mapa
+
+- **3 tipos de golpe desde o começo**: corpo (Investida), elemento (bola de energia) e o **especial do animal** pelo corpo: Rugido (forte: o outro bate mais fraco), Escudo (tanque/bichinho: mais defesa), Ataque Rápido (rápido/voador: sempre primeiro), Garra Afiada (caçador/equilibrado: acerta em cheio mais), Brilho Curativo (mágico: recupera vida), Bolhas Grudentas (aquático: o outro fica lento). Nível 8 ou Jovem: golpe forte (raio); Adulto: golpe final (chuva do céu) no lugar do primeiro do elemento. Efeitos duram 3 turnos (`mods`); o adversário só se cura 1 vez por luta.
+- **Animações por tipo** (`battleScene`): pulo, risco rápido, três riscos de garra, bola, raio entre os dois, chuva de energia, bolha de escudo, brilhinhos de cura, espiral de rugido/bolhas; a câmera treme nos golpes fortes; o número do dano/cura sobe em cima do bicho.
+- **Botões**: cada golpe com estrelas de força, para que serve e brilho dourado quando é forte contra o outro; o disco mostra um medidor da chance; a captura conta "1… 2… 3!". Ícones ⬆/⬇ nos cartões mostram os efeitos.
+- **Chefe = desafio final**: mora no lote mais longe da fazendinha e só luta quando TODOS os lotes estiverem abertos (tocar antes mostra quantos faltam).
+- Defeito corrigido: a ajuda de toque dos seus bichos roubava o toque no selvagem quando os dois estavam perto.
+- Equilíbrio refeito por simulação com os golpes novos.
+- **Fome e sede com som**: na fazendinha sem comida/água, de tempos em tempos um bicho pula e a barriga ronca (`fome`) ou faz "plic" (`sede`).
+- **Bichos do mar sem enfeite na cabeça** (a concha ficava feia no golfinho) e os do mar novos sem as barbatanas transparentes de água nas costas.
+
+## Rodada 23 — desviar do golpe (ideia do Henrique)
+
+- Antes de cada golpe do outro aparece o botão **DESVIAR!** com um anel fechando; a tela toda aceita o toque. No verde o bicho pula para o lado e não leva nada; quase no tempo pega **de raspão** (metade); fora do tempo leva o golpe.
+- Bicho mais rápido que o outro tem mais tempo no verde (`dodgeWindow`); contra chefe o tempo é 25% mais curto. Depois de um desvio perfeito ele fica 1 turno **recuperando o fôlego** (sem botão, com aviso).
+- O selvagem também desvia às vezes (3% a 15%, pela velocidade).
+- O turno virou um gerador (`turnSteps`) que para antes do golpe e espera a resposta; `turn` continua resolvendo tudo de uma vez para testes e simulação.
+- **Boquinha para todos** (`smile`): borboleta, joaninha, trilobita, água-viva, polvo, amonite, peixe e arraia ganharam sorriso (eram os que não tinham boca).

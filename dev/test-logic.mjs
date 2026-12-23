@@ -170,7 +170,8 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
   ok(B.typeMul('agua', 'fogo') === 2 && B.typeMul('fogo', 'agua') === 0.5 && B.typeMul('normal', 'pedra') === 1, 'tabela de tipos');
   const sp = D.FAMILIES.find((f) => f.el === 'fogo' && !f.tema).id * 3; const s5 = B.statsFor(sp, 5, 1), s20 = B.statsFor(sp, 20, 1);
   ok(s20.hp > s5.hp && s20.atq > s5.atq, 'atributos crescem com o nível'); ok(B.statsFor(sp + 2, 20, 1).atq > s20.atq, 'o Adulto é mais forte');
-  ok(B.movesOf(sp, 1).length === 2 && B.movesOf(sp + 2, 20).length === 4, 'golpes novos com nível e evolução');
+  ok(B.movesOf(sp, 1).length === 3 && B.movesOf(sp + 2, 20).length === 4 && B.movesOf(sp + 2, 20).includes('fogo3'), 'golpes: 3 desde o começo, golpe final no Adulto');
+  ok(D.SPECIES.every((s) => new Set(B.movesOf(s.id, 1).map((m) => B.MOVES[m].anim)).size >= 3), 'todo bicho tem 3 tipos de golpe diferentes desde o começo');
   const a = G.mix(['brasa', 'brasa', 'brasa']).amigo; const atq0 = B.statsOf(a).atq; G.addItem('suco_forca', 1); ok(B.train(a, 'suco_forca') && B.statsOf(a).atq > atq0, 'treino deixa mais forte');
   ok(!G.forgeItemFits('disco', 'fogo') && !G.forgeItemFits('suco_forca', 'fogo'), 'disco e treino não vão para a Forja');
   // um selvagem aparece na Floresta e a batalha acontece até o fim
@@ -188,4 +189,28 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
 { G.setState(G.newState()); const rid = 'floresta'; const id = G.giftTree(rid); ok(id && G.resourcesOf(rid).find((r) => r.id === id)?.tipo === 'arvore', 'aparece presente numa árvore');
   const out = G.playerGather(rid, id); ok(out.presente && Object.keys(out.presente).length && !G.S.regioes[rid].presente, 'cortar a árvore dá o presente');
   ok(D.BUILDINGS.cama && D.BUILDINGS.chuveiro, 'caminha e chuveiro existem'); }
+// equilíbrio: o selvagem acompanha a equipe, não o nível do jogador
+{ G.setState(G.newState()); G.S.nivel = 25; for (const lv of [11, 12, 11]) G.adopt(D.FAMILIES[0].id * 3 + 1, false, lv);
+  G.S.selvagens = { floresta: [{ id: 99, sp: 0, nivel: 26, ate: Date.now() + 99999, seed: 1 }] }; G.S.selvagemDesde = {};
+  B.spawnWilds('floresta'); const lv = B.wildsIn('floresta').map((w) => w.nivel);
+  ok(lv.length && lv.every((n) => n >= 7 && n <= 13) && !lv.includes(26), 'selvagens da Floresta perto do nível da equipe (e o nível 26 antigo some): ' + lv); }
+// golpes especiais: escudo, rugido, cura e ataque rápido funcionam
+{ G.setState(G.newState()); const a = G.mix(['trevo', 'trevo', 'trevo']).amigo; a.nivel = 10; const fresh = () => { G.S.selvagemDesde = {}; G.S.selvagens = {}; B.spawnWilds('floresta'); return B.startBattle('floresta', B.wildsIn('floresta')[0].id, a.uid); };
+  let b = fresh(); b.me.moves = ['escudo', 'rugido', 'curar', 'rapida']; b.me.hp = 5;
+  B.turn(b, { tipo: 'golpe', id: 'escudo' }); ok(b.me.mods.def?.mult > 1 || b.fim, 'escudo aumenta a defesa');
+  if (!b.fim) { B.turn(b, { tipo: 'golpe', id: 'rugido' }); ok(b.wild.mods.atq?.mult < 1 || b.fim || b.log.some((e) => e.errou), 'rugido diminui o ataque do outro'); }
+  b = fresh(); b.me.moves = ['curar']; b.me.hp = 1; b.wild.st.atq = 1; const h0 = b.me.hp; B.turn(b, { tipo: 'golpe', id: 'curar' }); ok(b.me.hp > h0, 'cura recupera vida');
+  b = fresh(); b.me.moves = ['rapida']; b.me.st.vel = 1; b.wild.st.vel = 999; const ev = B.turn(b, { tipo: 'golpe', id: 'rapida' }); ok(ev.find((e) => e.tipo === 'golpe')?.quem === 'me', 'ataque rápido vai primeiro'); }
+// o chefe é o desafio final: só luta com todos os lotes abertos
+{ G.setState(G.newState()); const a = G.mix(['trevo', 'trevo', 'trevo']).amigo; const boss = B.bossOf('floresta');
+  ok(boss && boss.trancado && boss.faltam > 0 && !B.startBattle('floresta', boss.id, a.uid), 'chefe trancado até abrir todos os lotes');
+  G.S.regioes.floresta.zonas = [...W.ALL_ZONES]; ok(!B.bossOf('floresta').trancado && B.startBattle('floresta', boss.id, a.uid), 'com todos os lotes abertos dá para enfrentar o chefe'); }
+// desviar do golpe
+{ G.setState(G.newState()); const a = G.mix(['trevo', 'trevo', 'trevo']).amigo; a.nivel = 10;
+  const run = (q) => { G.S.selvagemDesde = {}; G.S.selvagens = {}; B.spawnWilds('floresta'); const b = B.startBattle('floresta', B.wildsIn('floresta')[0].id, a.uid); b.me.max = b.me.hp = 9999; b.wild.max = b.wild.hp = 99999; b.wild.moves = ['investida']; b.wild.st.vel = 1; let ped = 0; const evs = [];
+    for (let i = 0; i < 40; i++) evs.push(...B.turn(b, { tipo: 'golpe', id: 'investida' }, () => { ped++; return q; })); return { ped, w: evs.filter((e) => e.quem === 'wild'), me: evs.filter((e) => e.quem === 'me'), b }; };
+  const r2 = run(2), r1 = run(1), r0 = run(0); const media = (r) => { const d = r.w.filter((e) => e.dmg); return d.reduce((t, e) => t + e.dmg, 0) / d.length; };
+  ok(r2.ped === 20 && r2.w.filter((e) => e.desviou && !e.dmg).length === 20, 'desvio perfeito não leva dano e pede 1 turno de fôlego: ' + r2.ped);
+  ok(r0.ped === 40 && r1.w.every((e) => e.raspao) && media(r1) < media(r0) * 0.75, 'de raspão leva metade');
+  ok(B.dodgeQuality(0, 0.2) === 2 && B.dodgeQuality(-0.3, 0.2) === 1 && B.dodgeQuality(0.5, 0.2) === 0, 'a hora certa do toque'); }
 console.log(fail ? `${fail} FALHA(S)` : 'tudo certo');

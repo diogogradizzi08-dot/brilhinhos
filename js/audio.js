@@ -51,6 +51,10 @@ export const SFX = {
   whoosh() { const t = ac().currentTime; noise(t, 0.22, 0.25, 1800); tone(260, t, 0.2, { type: 'triangle', vol: 0.1, slide: 2.4 }); },
   hit() { const t = ac().currentTime; tone(180, t, 0.16, { type: 'square', vol: 0.18, slide: 0.45 }); noise(t, 0.1, 0.5, 1400); },
   superhit() { const t = ac().currentTime; tone(150, t, 0.22, { type: 'square', vol: 0.22, slide: 0.4 }); noise(t, 0.16, 0.6, 2200); tone(N(84), t + 0.08, 0.12, { type: 'triangle', vol: 0.12 }); },
+  // fome: a barriguinha ronca (grave e tremido); sede: um "plic" pedindo água
+  fome() { const t = ac().currentTime; tone(110, t, 0.35, { type: 'triangle', vol: 0.22, slide: 0.8 }); tone(95, t + 0.28, 0.4, { type: 'triangle', vol: 0.2, slide: 1.25 }); tone(N(79), t + 0.75, 0.14, { type: 'sine', vol: 0.12, slide: 0.85 }); },
+  sede() { const t = ac().currentTime; tone(N(86), t, 0.1, { vol: 0.14, slide: 0.7 }); tone(N(81), t + 0.12, 0.16, { vol: 0.12, slide: 0.7 }); },
+  dodge() { const t = ac().currentTime; tone(520, t, 0.16, { type: 'triangle', vol: 0.22, slide: 2.4 }); noise(t, 0.18, 0.2, 2600); },
   // tomar dano: um "plim" de sino (o forte toca mais alto e com um segundo sino)
   bell(forte = false) { const t = ac().currentTime; const f = forte ? N(88) : N(84); [1, 2.76, 5.4].forEach((m, i) => tone(f * m, t, (0.9 - i * 0.25) * (forte ? 1.2 : 1), { type: 'sine', vol: (forte ? 0.24 : 0.18) / (i + 1) })); if (forte) [1, 2.76].forEach((m, i) => tone(N(91) * m, t + 0.12, 0.7 - i * 0.2, { type: 'sine', vol: 0.14 / (i + 1) })); },
   ouch() { const t = ac().currentTime; tone(N(81), t, 0.09, { type: 'triangle', vol: 0.22 }); tone(N(74), t + 0.08, 0.18, { type: 'triangle', vol: 0.2, slide: 0.8 }); },

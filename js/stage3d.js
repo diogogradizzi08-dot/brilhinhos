@@ -42,6 +42,7 @@ export function initStage(el) {
     const dt = Math.min(clock.getDelta(), 0.05); elapsed += dt;
     if (!current) return;
     current.update(elapsed, dt);
+    renderer.toneMappingExposure = current.scene.userData.exposure ?? 1.1; // a fazendinha escurece à noite
     renderer.render(current.scene, current.camera);
   };
   loop();
@@ -407,7 +408,7 @@ export function battleScene({ wildSp, wildShiny, mySp, myShiny, myRoupa, floor =
   const scene = new THREE.Scene();
   const bg = document.createElement('canvas'); bg.width = 4; bg.height = 256; { const x = bg.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]); x.fillStyle = g; x.fillRect(0, 0, 4, 256); }
   scene.background = new THREE.CanvasTexture(bg); scene.background.colorSpace = THREE.SRGBColorSpace;
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200); camera.position.set(0, 2.7, 6.8); camera.lookAt(0, 0.85, 0);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200); camera.position.set(0, 2.7, 6.8); camera.lookAt(0, 0.85, 0); const camBase = camera.position.clone(); let shakeT = 0, shakeP = 0;
   lights(scene, { sky: sky[1], ground: '#4a5a40', sunI: 2.6, hemiI: 1.15, radius: 5 });
   const b = new Builder(false);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(9, 48), mat(floor, { rough: 0.95 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
@@ -435,7 +436,48 @@ export function battleScene({ wildSp, wildShiny, mySp, myShiny, myRoupa, floor =
     scene, camera,
     setMe(sp, sh, roupa) { busy.me = 0; const c = place('me', sp, sh, roupa); c.scale.setScalar(0.01); return anim(0.45, (k) => c.scale.setScalar(c.userData.full * EASE(k))); },
     // o golpe: golpe normal = o bicho pula em cima; golpe de elemento = uma bola de energia voa
-    attack(k, el) { return hold(k, this._attack(k, el)); },
+    // cada tipo de golpe tem a sua animação (m = o golpe, com anim e el)
+    attack(k, m) { const el = m.el; const a = m.anim || (el === 'normal' ? 'pulo' : 'bola');
+      if (a === 'pulo' || a === 'bola') return hold(k, this._attack(k, a === 'pulo' ? 'normal' : el));
+      return hold(k, this['_' + a] ? this['_' + a](k, m) : this._attack(k, el)); },
+    shake(p = 0.12, d = 0.35) { shakeP = p; shakeT = d; },
+    creature(k) { return C[k]; },
+    // ataque rápido: some num risco branco e aparece do lado do outro
+    async _rapido(k) { const a = C[k], d = C[other(k)]; const from = a.userData.base.clone(), to = from.clone().lerp(d.userData.base, 0.7);
+      await anim(0.16, (q) => { a.position.lerpVectors(from, to, q); if (Math.random() < 0.9) bursts.push(...burst(scene, a.position.clone().setY(0.4), ['#ffffff', '#d8f4ff'], 2, 0.3)); });
+      await anim(0.22, (q) => a.position.lerpVectors(to, from, q)); },
+    // garra afiada: pula e deixa três riscos brilhando no outro
+    async _garra(k) { const a = C[k], d = C[other(k)]; const from = a.userData.base.clone(), to = from.clone().lerp(d.userData.base, 0.6);
+      await anim(0.28, (q) => { a.position.lerpVectors(from, to, EASE(q)); a.position.y = Math.sin(q * Math.PI) * 0.5; });
+      const g = new THREE.Group(); g.position.copy(d.userData.base).setY(d.userData.height * 0.55); g.lookAt(camera.position); scene.add(g);
+      for (let i = -1; i <= 1; i++) { const s2 = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); s2.scale.set(0.05, 0.7, 0.02); s2.position.set(i * 0.16, 0, 0.2); s2.rotation.z = 0.5; g.add(s2); }
+      await anim(0.35, (q) => { g.children.forEach((c) => { c.scale.y = 0.7 * Math.min(1, q * 3); c.material.opacity = 1 - Math.max(0, q - 0.5) * 2; }); });
+      scene.remove(g); await anim(0.22, (q) => a.position.lerpVectors(to, from, q)); },
+    // golpe forte do elemento: um raio de energia de um bicho ao outro
+    async _raio(k, m) { const a = C[k], d = C[other(k)]; const col = elCol(m.el); a.userData.ctrl.jump();
+      const from = a.userData.base.clone().setY(a.userData.height * 0.6), to = d.userData.base.clone().setY(d.userData.height * 0.5);
+      const len = from.distanceTo(to); const beam = new THREE.Mesh(GEO.cyl, new THREE.MeshBasicMaterial({ color: col[0], transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const core = new THREE.Mesh(GEO.cyl, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })); beam.add(core); core.scale.set(0.45, 1, 0.45);
+      beam.position.copy(from).lerp(to, 0.5); beam.quaternion.setFromUnitVectors(V(0, 1, 0), to.clone().sub(from).normalize()); scene.add(beam);
+      await anim(0.5, (q) => { const w = Math.sin(q * Math.PI) * 0.16 + 0.02; beam.scale.set(w, len * Math.min(1, q * 3), w); beam.material.opacity = 1 - Math.max(0, q - 0.6) * 2.5; if (Math.random() < 0.7) bursts.push(...burst(scene, from.clone().lerp(to, Math.random()), col, 1, 0.6)); });
+      scene.remove(beam); api.shake(0.06, 0.25); },
+    // golpe final do elemento: uma chuva de energia cai do céu em cima do outro
+    async _chuva(k, m) { const d = C[other(k)]; const col = elCol(m.el); C[k].userData.ctrl.happy(); const base = d.userData.base.clone(); const balls = [];
+      for (let i = 0; i < 10; i++) { const b2 = new THREE.Mesh(GEO.sph, new THREE.MeshBasicMaterial({ color: col[i % 2], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); b2.scale.setScalar(0.14); b2.userData = { x: (Math.random() - 0.5) * 1.2, z: (Math.random() - 0.5) * 1.2, t0: i * 0.07 }; scene.add(b2); balls.push(b2); }
+      await anim(1.1, (q) => { const t = q * 1.1; for (const b2 of balls) { const u = Math.min(1, Math.max(0, (t - b2.userData.t0) / 0.4)); b2.visible = u > 0 && u < 1; b2.position.set(base.x + b2.userData.x, 4.5 - u * 4.3, base.z + b2.userData.z); if (u >= 1 && !b2.userData.hit) { b2.userData.hit = true; bursts.push(...burst(scene, b2.position.clone().setY(0.25), col, 6, 1.6)); } } });
+      balls.forEach((b2) => scene.remove(b2)); api.shake(0.16, 0.45); },
+    // escudo: uma bolha azul em volta de quem usou
+    async _aura(k) { const a = C[k]; const dome = new THREE.Mesh(GEO.sph, new THREE.MeshBasicMaterial({ color: '#7df9ff', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false })); dome.position.copy(a.userData.base).setY(a.userData.height * 0.45); scene.add(dome);
+      bursts.push(...burst(scene, dome.position.clone(), ['#7df9ff', '#ffffff'], 18, 1.8));
+      await anim(0.8, (q) => { const r = a.userData.height * 0.75 * EASE(Math.min(1, q * 2)); dome.scale.setScalar(r); dome.material.opacity = 0.45 * (1 - Math.max(0, q - 0.6) * 2.5); }); scene.remove(dome); },
+    // cura: brilhinhos rosa e verde subindo
+    async _cura(k) { const a = C[k]; a.userData.ctrl.happy(); for (let i = 0; i < 4; i++) setTimeout(() => bursts.push(...burst(scene, a.userData.base.clone().setY(0.2 + i * 0.25), ['#ff8ab8', '#9ff0a8', '#ffffff'], 10, 1.2)), i * 140); await anim(0.8, () => {}); },
+    // rugido / bolhas: uma espiral de bolinhas roxas gira em volta do outro
+    async _espiral(k, m) { const d = C[other(k)]; const base = d.userData.base.clone(); const parts = []; const col = m.stat === 'vel' ? ['#bff0ff', '#ffffff'] : ['#c88aff', '#ff8ac8'];
+      for (let i = 0; i < 12; i++) { const p2 = new THREE.Mesh(GEO.sph, new THREE.MeshBasicMaterial({ color: col[i % 2], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); p2.scale.setScalar(m.stat === 'vel' ? 0.11 : 0.07); scene.add(p2); parts.push(p2); }
+      if (m.stat === 'atq') C[k].userData.ctrl.jump();
+      await anim(0.9, (q) => { parts.forEach((p2, i) => { const a2 = q * 8 + i * 0.52, r = 0.7 * (1 - q * 0.4); p2.position.set(base.x + Math.cos(a2) * r, 0.15 + i * 0.07 + q * 0.4, base.z + Math.sin(a2) * r); p2.material.opacity = 1 - Math.max(0, q - 0.7) * 3.3; }); d.rotation.z = Math.sin(q * 25) * 0.08 * (1 - q); });
+      parts.forEach((p2) => scene.remove(p2)); d.rotation.z = 0; },
     async _attack(k, el) {
       const a = C[k], d = C[other(k)]; if (!a || !d) return;
       if (el === 'normal') { const from = a.userData.base.clone(), to = from.clone().lerp(d.userData.base, 0.62); await anim(0.32, (q) => { a.position.lerpVectors(from, to, EASE(q)); a.position.y = Math.sin(q * Math.PI) * 0.4; }); await anim(0.25, (q) => a.position.lerpVectors(to, from, q)); return; }
@@ -451,6 +493,11 @@ export function battleScene({ wildSp, wildShiny, mySp, myShiny, myRoupa, floor =
       const c = C[k]; if (!c) return Promise.resolve(); bursts.push(...burst(scene, c.userData.base.clone().setY(c.userData.height * 0.5), elCol(el), forte ? 34 : 18, forte ? 3.5 : 2.4));
       return anim(0.4, (q) => { c.position.x = c.userData.base.x + Math.sin(q * 40) * 0.08 * (1 - q); c.visible = q > 0.9 || Math.floor(q * 10) % 2 === 0; });
     },
+    // desviar: pula para o lado, saindo da linha do golpe, e volta
+    dodge(k) { return hold(k, this._dodge(k)); },
+    _dodge(k) { const c = C[k]; const from = c.userData.base.clone(), s2 = k === 'me' ? 1 : -1; const to = from.clone().add(V(0.5 * s2, 0, 0.75 * s2)); const ry = c.rotation.y;
+      bursts.push(...burst(scene, from.clone().setY(0.15), ['#ffffff', '#d8f4ff', '#7df9ff'], 14, 1.8));
+      return anim(0.85, (q) => { const g = q < 0.35 ? EASE(q / 0.35) : q < 0.6 ? 1 : 1 - EASE((q - 0.6) / 0.4); c.position.lerpVectors(from, to, g); c.position.y = Math.sin(Math.min(1, q / 0.35) * Math.PI) * 0.45; c.rotation.y = ry + Math.sin(Math.min(1, q / 0.5) * Math.PI) * 0.6 * s2; }).then(() => { c.rotation.y = ry; }); },
     miss(k) { return hold(k, this._miss(k)); },
     _miss(k) { const c = C[k]; const from = c.userData.base.clone(); return anim(0.35, (q) => { c.position.x = from.x + Math.sin(q * Math.PI) * 0.45; }); },
     faint(k) { busy[k]++; return this._faint(k); },
@@ -466,7 +513,7 @@ export function battleScene({ wildSp, wildShiny, mySp, myShiny, myRoupa, floor =
       const s0 = w.scale.x; await anim(0.45, (q) => { w.scale.setScalar(s0 * (1 - EASE(q))); w.position.lerpVectors(w.userData.base, top, q); });
       w.visible = false;
       await anim(0.35, (q) => { disc.position.lerpVectors(top, land, EASE(q)); disc.rotation.set(0, 6 + q * 4, 0); });
-      for (let i = 0; i < res.balancos; i++) { await anim(0.18, () => {}); await anim(0.5, (q) => { disc.rotation.z = Math.sin(q * Math.PI * 2) * 0.45; }); }
+      for (let i = 0; i < res.balancos; i++) { await anim(0.2, () => {}); api.onWobble?.(i + 1); bursts.push(...burst(scene, land.clone().setY(0.25), ['#ffe066', '#ffffff'], 6 + i * 4, 1.2)); await anim(0.5, (q) => { disc.rotation.z = Math.sin(q * Math.PI * 2) * 0.45; disc.material[1].emissiveIntensity = 0.55 + Math.sin(q * Math.PI) * 0.8; }); }
       await anim(0.25, () => {});
       if (res.pegou) { bursts.push(...burst(scene, land.clone().setY(0.4), ['#ffe066', '#ffffff', '#ffb0e8', '#7df9ff'], 60, 4)); await anim(0.9, (q) => { disc.rotation.y += 0.05; disc.material[1].emissiveIntensity = 0.55 + Math.sin(q * 20) * 0.5; }); }
       else { bursts.push(...burst(scene, land.clone().setY(0.4), ['#ffffff', '#ffd34d'], 24, 3)); scene.remove(disc); disc = null; w.visible = true; w.position.copy(w.userData.base); await anim(0.35, (q) => w.scale.setScalar(s0 * EASE(q))); }
@@ -481,6 +528,7 @@ export function battleScene({ wildSp, wildShiny, mySp, myShiny, myRoupa, floor =
       for (let i = tasks.length - 1; i >= 0; i--) { const T = tasks[i]; T.t += dt; const q = Math.min(1, T.t / T.dur); T.fn(q); if (q >= 1) { tasks.splice(i, 1); T.res(); } }
       sparks.update(dt, 0.6); stepBursts(scene, bursts, dt);
       if (disc && !tasks.length) disc.rotation.y += dt * 0.8;
+      if (shakeT > 0) { shakeT -= dt; const k2 = Math.max(0, shakeT) * shakeP * 3; camera.position.set(camBase.x + (Math.random() - 0.5) * k2, camBase.y + (Math.random() - 0.5) * k2, camBase.z); } else camera.position.copy(camBase);
     },
   };
   return api;

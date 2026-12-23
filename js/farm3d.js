@@ -101,6 +101,34 @@ export function farmScene(region, opts) {
   sun.shadow.mapSize.set(1024, 1024); scene.add(sun.target); sun.shadow.radius = 3;
   const sky = skyDome(scene, el === 'cosmo' ? '#0e0a2a' : el === 'eletrico' ? '#232a50' : el === 'fogo' ? '#7a3a3a' : shade(region.ceu[0], 0, 0.05, -0.08), horizonC);
   if (el === 'cosmo' || el === 'eletrico') sky.clouds.visible = el === 'eletrico';
+  // ---------- manhã, tarde e noite (rodada 21): um ciclo de 10 minutos; dá para pular para o próximo ----------
+  const hemi = scene.children.find((o) => o.isHemisphereLight); const rimL = scene.children.find((o) => o.isDirectionalLight && o !== sun); const rimI = rimL?.intensity || 0;
+  const DAY = { sunC: sun.color.clone(), sunI: sun.intensity, hemiS: hemi.color.clone(), hemiG: hemi.groundColor.clone(), hemiI: hemi.intensity, top: sky.dome.material.uniforms.cTop.value.clone(), hor: sky.dome.material.uniforms.cHor.value.clone(), fog: scene.fog.color.clone() };
+  const C3 = (c) => new THREE.Color(c);
+  const DUSK = { exp: 0.95, env: 0.42, sunC: C3('#ffa060'), sunI: DAY.sunI * 0.8, hemiS: C3('#ffc8a0'), hemiG: DAY.hemiG.clone().multiplyScalar(0.8), hemiI: DAY.hemiI * 0.85, top: C3('#6a78c8'), hor: C3('#ffa070'), fog: C3('#e8a080') };
+  const NIGHT = { exp: 0.52, sunC: C3('#7a94ff'), sunI: DAY.sunI * 0.16, hemiS: C3('#3a4a90'), hemiG: C3('#141a34'), hemiI: DAY.hemiI * 0.32, env: 0.06, top: C3('#070b24'), hor: C3('#26285a'), fog: C3('#1c2248') };
+  const starsG = new THREE.BufferGeometry(); { const pts = []; const r0 = mulberry(77); for (let i = 0; i < 260; i++) { const a = r0() * Math.PI * 2, e = 0.15 + r0() * 1.3; pts.push(Math.cos(a) * Math.cos(e) * 200, Math.sin(e) * 200, Math.sin(a) * Math.cos(e) * 200); } starsG.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); }
+  const stars = new THREE.Points(starsG, new THREE.PointsMaterial({ color: '#ffffff', size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false })); stars.frustumCulled = false; sky.dome.add(stars);
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(7, 20, 14), new THREE.MeshBasicMaterial({ color: '#fff6d0', transparent: true, opacity: 0, fog: false })); moon.position.set(-80, 95, -140); sky.dome.add(moon);
+  const CYCLE = 10 * 60 * 1000; let timeShift = 0;
+  // 0..1: manhã 0–0,4 · tarde 0,4–0,6 · noite 0,65–0,95 (com passagens suaves)
+  const dayPhase = () => (((Date.now() + timeShift) % CYCLE) / CYCLE);
+  function mixDay(p) {
+    const seg = [[0, DAY], [0.38, DAY], [0.48, DUSK], [0.56, DUSK], [0.66, NIGHT], [0.92, NIGHT], [1, DAY]];
+    let i = 0; while (i < seg.length - 2 && p > seg[i + 1][0]) i++;
+    const [p0, A] = seg[i], [p1, B2] = seg[i + 1]; const k = p1 > p0 ? Math.min(1, Math.max(0, (p - p0) / (p1 - p0))) : 0; const s2 = k * k * (3 - 2 * k);
+    sun.color.copy(A.sunC).lerp(B2.sunC, s2); sun.intensity = A.sunI + (B2.sunI - A.sunI) * s2;
+    const xa = A.exp ?? 1.1, xb = B2.exp ?? 1.1; scene.userData.exposure = xa + (xb - xa) * s2;
+    const ea = A.env ?? 0.6, eb = B2.env ?? 0.6; scene.environmentIntensity = ea + (eb - ea) * s2; if (rimL) rimL.intensity = rimI * (scene.environmentIntensity / 0.6 * 0.7 + 0.3);
+    hemi.color.copy(A.hemiS).lerp(B2.hemiS, s2); hemi.groundColor.copy(A.hemiG).lerp(B2.hemiG, s2); hemi.intensity = A.hemiI + (B2.hemiI - A.hemiI) * s2;
+    sky.dome.material.uniforms.cTop.value.copy(A.top).lerp(B2.top, s2); sky.dome.material.uniforms.cHor.value.copy(A.hor).lerp(B2.hor, s2); scene.fog.color.copy(A.fog).lerp(B2.fog, s2);
+    const night = p > 0.6 && p < 0.98 ? Math.min(1, (p - 0.6) / 0.06, (0.98 - p) / 0.06) : 0;
+    stars.material.opacity = night; moon.material.opacity = night; nightK = night; sky.clouds.visible = night < 0.5 && (el !== 'cosmo');
+  }
+  // vaga-lumes: pontinhos que piscam perto do chão à noite
+  const flies = makeSparkles(scene, 34, 26, ['#f6ff9a', '#d8ff7a', '#fff6b0'], 1.6); for (const f of flies.list) f.material.fog = false;
+  let nightK = 0;
+  const periodOf = (p = dayPhase()) => (p < 0.42 || p >= 0.96 ? 'manha' : p < 0.6 ? 'tarde' : 'noite');
   const world = new THREE.Group(); scene.add(world);
   const zonas = new Set(opts.zonas);
   let obsCache = null, obsT = 0;
@@ -286,20 +314,23 @@ export function farmScene(region, opts) {
     for (const it of list) {
       if (wilds.has(it.id)) continue;
       const c = buildCreature({ sp: it.sp }, { shiny: it.shiny }); const st = it.sp % 3; const sc = petScale(c, it.arch, st) * (it.chefe ? 1.6 : 1.3); c.scale.multiplyScalar(sc); c.userData.height *= sc;
-      let px = 0, pz = 0; for (let tries = 0; tries < 20; tries++) { const zl = [...zonas]; const [cx, cz] = zoneCenter(zl[Math.floor(Math.random() * zl.length)]); px = cx + (Math.random() - 0.5) * 8; pz = cz + (Math.random() - 0.5) * 8; if (!obstacles().some((o) => Math.hypot(o.x - px, o.z - pz) < o.r + 0.6)) break; }
+      let px = 0, pz = 0; const far = it.chefe ? bossHome() : null;
+      if (far) { px = far[0]; pz = far[1]; } else for (let tries = 0; tries < 20; tries++) { const zl = [...zonas]; const [cx, cz] = zoneCenter(zl[Math.floor(Math.random() * zl.length)]); px = cx + (Math.random() - 0.5) * 8; pz = cz + (Math.random() - 0.5) * 8; if (!obstacles().some((o) => Math.hypot(o.x - px, o.z - pz) < o.r + 0.6)) break; }
       c.position.set(px, 0, pz); world.add(c);
       const k = c.scale.x; const mark = itemSprite(it.chefe ? '👑' : '❗', 0.55 / k, it.chefe ? '#ff5a5a' : '#ffd23f'); mark.position.set(0, (c.userData.height + 0.5) / k, 0); c.add(mark);
       c.userData.selvagem = it.id;
-      const w = { c, id: it.id, mark, target: new THREE.Vector3(px, 0, pz), wait: Math.random() * 2, r: 0.3 + 0.2 * sc, chefe: !!it.chefe };
+      const w = { c, id: it.id, mark, target: new THREE.Vector3(px, 0, pz), wait: Math.random() * 2, r: 0.3 + 0.2 * sc, chefe: !!it.chefe, home: far };
       wilds.set(it.id, w); bursts.push(...burst(scene, c.position.clone().setY(0.5), ['#ffffff', '#ffe066', '#ff9f5a'], 20, 2.4));
     }
   }
+  // o chefe mora no lote mais longe do começo (o fim do mapa)
+  function bossHome() { const k = [...ALL_ZONES].sort((a, b2) => { const [ax, az] = parseKey(a), [bx, bz] = parseKey(b2); return (Math.abs(bx) + Math.abs(bz)) - (Math.abs(ax) + Math.abs(az)) || bz - az || bx - ax; })[0]; return zoneCenter(k); }
   function newTarget(w) {
     // caminha e chuveiro (rodada 20): às vezes o bicho vai dormir ou tomar banho
     const beds = [...obraObjs.values()].filter((e) => e.o.tipo === 'cama' && ![...walkers].some((x) => x !== w && x.pend?.e === e && x.doing));
     const showers = [...obraObjs.values()].filter((e) => e.o.tipo === 'chuveiro');
     const roll = Math.random();
-    if (beds.length && roll < 0.14) { const e = beds[Math.floor(Math.random() * beds.length)]; w.target.set(e.g.position.x, 0, e.g.position.z); w.pend = { tipo: 'dormir', e }; w.eat = 0; return; }
+    if (beds.length && roll < (periodOf() === 'noite' ? 0.55 : 0.14)) { const e = beds[Math.floor(Math.random() * beds.length)]; w.target.set(e.g.position.x, 0, e.g.position.z); w.pend = { tipo: 'dormir', e }; w.eat = 0; return; }
     if (showers.length && roll > 0.88) { const e = showers[0]; w.target.set(e.g.position.x, 0, e.g.position.z); w.pend = { tipo: 'banho', e }; w.eat = 0; return; }
     w.pend = null;
     const troughs = [...obraObjs.values()].filter((e) => BUILDINGS[e.o.tipo].cocho);
@@ -488,6 +519,9 @@ export function farmScene(region, opts) {
     walkerPos(uid) { return walkers.find((x) => x.uid === uid)?.c.position || null; },
     // o 🎁 em cima da árvore que tem presente
     setGiftTree(id) { if (giftMark && giftMark.userData.id === id) return; if (giftMark) { giftMark.parent?.remove(giftMark); giftMark = null; } const r = id && resObjs.get(id); if (!r) return; const top = new THREE.Box3().setFromObject(r.g).max.y; const s = itemSprite('🎁', 1.0, '#ff5a8a'); const y0 = Math.min(top * 0.5, 2.4); s.position.set(r.g.position.x, y0, r.g.position.z); s.userData.y0 = y0; s.material.depthTest = false; s.renderOrder = 10; s.userData.id = id; s.userData.gift = true; world.add(s); giftMark = s; },
+    periodo: () => periodOf(),
+    // pular para o próximo período (manhã → tarde → noite)
+    nextPeriod() { const p = dayPhase(); const goal = p < 0.42 || p >= 0.96 ? 0.5 : p < 0.6 ? 0.72 : 0.0; timeShift += ((goal - p + 1) % 1) * CYCLE; },
     setWilds, wildList: () => [...wilds.values()], wildPos(id) { return wilds.get(id)?.c.position || null; },
     setSparkles: placeSparkles,
     takeThemeProp(id) { const g = themeFx?.picks.get(id); if (!g) return; bursts.push(...burst(scene, g.position.clone().setY(0.4), ['#ffffff', '#ffd25a', '#ff7ab8', '#7df9ff'], 30, 3)); g.visible = false; },
@@ -653,9 +687,11 @@ export function farmScene(region, opts) {
       for (const w of wilds.values()) {
         const c = w.c, ctrl = c.userData.ctrl;
         if (w.wait > 0) { w.wait -= dt; ctrl.setWalking(0); }
+        else if (w.home) { const d = w.target.clone().sub(c.position); d.y = 0; if (d.length() < 0.3) { w.wait = 2 + Math.random() * 3; w.target.set(w.home[0] + (Math.random() - 0.5) * 5, 0, w.home[1] + (Math.random() - 0.5) * 5); } else { c.position.addScaledVector(d.normalize(), Math.min(d.length(), 0.6 * dt)); c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 4)); ctrl.setWalking(1); } }
         else { const d = w.target.clone().sub(c.position); d.y = 0; if (d.length() < 0.3) { w.wait = 2.5 + Math.random() * 4; const zl = [...zonas]; const [cx, cz] = zoneCenter(zl[Math.floor(Math.random() * zl.length)]); w.target.set(cx + (Math.random() - 0.5) * 8, 0, cz + (Math.random() - 0.5) * 8); } else { const before = c.position.clone(); stepAgent(c.position, w.target, 0.55, dt, w.r); if (c.position.distanceTo(before) < 0.002) w.wait = 0.5, w.target.copy(c.position); c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 5)); ctrl.setWalking(1); } }
         ctrl.update(t, dt); const k = c.scale.x; w.mark.position.y = (c.userData.height + 0.5 + Math.sin(t * 4) * 0.1) / k;
       }
+      mixDay(dayPhase()); flies.update(dt, nightK); for (const f of flies.list) { f.visible = nightK > 0.02; f.position.x += camT.x; f.position.z += camT.z; }
       if (giftMark) { giftMark.position.y = giftMark.userData.y0 + Math.sin(t * 3) * 0.18; giftMark.material.rotation = Math.sin(t * 2) * 0.15; }
       sparkles.forEach((s, i) => { s.material.rotation = t + i; s.scale.setScalar(0.8 + Math.sin(t * 4 + i) * 0.15); });
       if (npc) { npc.userData.ctrl.update(t, dt); const f = kid.position.clone().sub(npc.position); npc.rotation.y = angTo(npc.rotation.y, Math.atan2(f.x, f.z), Math.min(1, dt * 3)); }

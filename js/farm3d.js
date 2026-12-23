@@ -310,7 +310,7 @@ export function farmScene(region, opts) {
   const wilds = new Map(); let giftMark = null;
   function setWilds(list) {
     const keep = new Set(list.map((x) => x.id));
-    for (const [id, w] of wilds) if (!keep.has(id)) { bursts.push(...burst(scene, w.c.position.clone().setY(0.6), ['#ffffff', '#ffe066'], 14, 2)); world.remove(w.c); wilds.delete(id); }
+    for (const [id, w] of wilds) if (!keep.has(id)) { if (w.snack) endSnack(w); bursts.push(...burst(scene, w.c.position.clone().setY(0.6), ['#ffffff', '#ffe066'], 14, 2)); world.remove(w.c); wilds.delete(id); }
     for (const it of list) {
       if (wilds.has(it.id)) continue;
       const c = buildCreature({ sp: it.sp }, { shiny: it.shiny }); const st = it.sp % 3; const sc = petScale(c, it.arch, st) * (it.chefe ? 1.6 : 1.3); c.scale.multiplyScalar(sc); c.userData.height *= sc;
@@ -319,9 +319,54 @@ export function farmScene(region, opts) {
       c.position.set(px, 0, pz); world.add(c);
       const k = c.scale.x; const mark = itemSprite(it.chefe ? '👑' : '❗', 0.55 / k, it.chefe ? '#ff5a5a' : '#ffd23f'); mark.position.set(0, (c.userData.height + 0.5) / k, 0); c.add(mark);
       c.userData.selvagem = it.id;
-      const w = { c, id: it.id, mark, target: new THREE.Vector3(px, 0, pz), wait: Math.random() * 2, r: 0.3 + 0.2 * sc, chefe: !!it.chefe, home: far };
+      const w = { c, id: it.id, mark, target: new THREE.Vector3(px, 0, pz), wait: Math.random() * 2, r: 0.3 + 0.2 * sc, chefe: !!it.chefe, home: far, hungry: 5 + Math.random() * 12 };
       wilds.set(it.id, w); bursts.push(...burst(scene, c.position.clone().setY(0.5), ['#ffffff', '#ffe066', '#ff9f5a'], 20, 2.4));
     }
+  }
+  // ---------- coisas do chão (rodada 24): fruta caída, X do tesouro, bandeira e estrelas da corrida ----------
+  const extras = new Map();
+  function setExtra(id, kind, x, z) {
+    const old = extras.get(id); if (old) { if (old.x === x && old.z === z) return; removeExtra(id); }
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.userData = { tipo: 'extra', kind, id }; let up = null;
+    const hitBox = new THREE.Mesh(new THREE.SphereGeometry(kind === 'fruta' ? 0.55 : 0.9, 8, 6), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })); hitBox.position.y = 0.4; g.add(hitBox);
+    const disc = (r, col, op) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 28), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.045; g.add(m); return m; };
+    if (kind === 'fruta') { const s = itemSprite('🍎', 0.5); s.position.y = 0.3; g.add(s); up = s; disc(0.28, '#000000', 0.22); }
+    if (kind === 'x') {
+      disc(0.85, el === 'gelo' ? '#8fb4c8' : '#7a5230', 0.75);
+      for (const a of [Math.PI / 4, -Math.PI / 4]) { const m = new THREE.Mesh(GEO.box, mat('#ff3b30', { rough: 0.6, glow: 0.5, emis: '#ff3b30' })); m.scale.set(1.25, 0.07, 0.24); m.position.y = 0.09; m.rotation.y = a; g.add(m); }
+      const s = itemSprite('⛏️', 0.7, '#ff5a4a'); s.position.y = 1.25; g.add(s); up = s;
+    }
+    if (kind === 'bandeira') { disc(0.8, '#ffd25a', 0.55); b.m(g, GEO.cyl, mat('#ffffff', { rough: 0.5 }), [0, 0.75, 0], [0.05, 1.5, 0.05]); const s = itemSprite('🏁', 0.9, '#ffd25a'); s.position.y = 1.75; g.add(s); up = s; }
+    if (kind === 'estrela') { const s = itemSprite('⭐', 0.85); s.position.y = 0.8; g.add(s); up = s; const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 5, 14, 1, true), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide })); beam.position.y = 2.5; g.add(beam); disc(0.5, '#ffe066', 0.5); }
+    if (up && kind !== 'fruta') { up.material.depthTest = false; up.renderOrder = 12; } // aparece mesmo atrás de uma árvore
+    world.add(g); extras.set(id, { g, kind, x, z, up, y0: up?.position.y || 0, t: 0 });
+    if (kind !== 'fruta') bursts.push(...burst(scene, V(x, 0.4, z), ['#ffffff', '#ffe066'], 12, 2));
+  }
+  function removeExtra(id, pop) { const e = extras.get(id); if (!e) return; if (pop) bursts.push(...burst(scene, V(e.x, 0.6, e.z), ['#ffffff', '#ffe066', '#ffb347'], 22, 3)); world.remove(e.g); extras.delete(id); }
+  // o selvagem com fome: vai até a árvore mais perto, sacode, come uma fruta e deixa outras no chão
+  function findSnack(w) {
+    let best = null, bd = 15;
+    for (const o of resObjs.values()) { if (!o.vivo || o.mode || o.shaking || !['arvore', 'arbusto'].includes(o.data.tipo)) continue; const d = Math.hypot(o.data.x - w.c.position.x, o.data.z - w.c.position.z); if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
+  function endSnack(w) { if (w.snack) { w.snack.g.rotation.z = 0; w.snack.shaking = false; } w.snack = null; w.eatT = null; w.hungry = 35 + Math.random() * 45; if (w.yum) { w.c.remove(w.yum); w.yum = null; } w.target.copy(w.c.position); w.wait = 1.5; }
+  function stepSnack(w, dt, t) {
+    const o = w.snack, c = w.c, ctrl = c.userData.ctrl; if (!o.vivo || o.mode) return endSnack(w);
+    const d = V(o.data.x - c.position.x, 0, o.data.z - c.position.z), reach = o.data.r + w.r + 0.3;
+    if (w.eatT == null) {
+      if (d.length() <= reach) { w.eatT = 0; o.shaking = true; ctrl.setWalking(0); return; }
+      const before = c.position.clone(); stepAgent(c.position, V(o.data.x, 0, o.data.z), 1.1, dt, w.r); w.stuck = c.position.distanceTo(before) < 0.15 * dt ? (w.stuck || 0) + dt : 0;
+      if (w.stuck > 0.8) { w.stuck = 0; return endSnack(w); }
+      c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 5)); ctrl.setWalking(1); return;
+    }
+    const was = w.eatT; w.eatT += dt; c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 6)); ctrl.setWalking(0);
+    if (w.eatT < 1.5) { o.g.rotation.z = Math.sin(w.eatT * 26) * 0.05; if (Math.floor(was * 2.2) !== Math.floor(w.eatT * 2.2)) { ctrl.jump(); bursts.push(...burst(scene, V(o.data.x, 1.2, o.data.z), ['#8ee07a', '#6fbf3a'], 5, 1.4)); } }
+    if (was < 1.5 && w.eatT >= 1.5) { // as frutas caem
+      o.g.rotation.z = 0; const base = Math.atan2(d.x, d.z) + Math.PI;
+      for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n && [...extras.values()].filter((e) => e.kind === 'fruta').length < 6; i++) { const a = base + (i ? -1 : 1) * (0.9 + Math.random() * 0.5), rr = o.data.r + 0.75; const [fx, fz] = clampOpen(opts.zonas, o.data.x + Math.sin(a) * rr, o.data.z + Math.cos(a) * rr, 0.4); const id = 'f' + Math.floor(t * 1000) + i; setExtra(id, 'fruta', fx, fz); extras.get(id).fall = 0; }
+      const k = c.scale.x; w.yum = itemSprite('😋', 0.45 / k); w.yum.position.set(0.5 / k, (c.userData.height + 0.35) / k, 0); c.add(w.yum); ctrl.happy?.(); api.onWildEat?.(w.id);
+    }
+    if (w.eatT > 4) endSnack(w);
   }
   // o chefe mora no lote mais longe do começo (o fim do mapa)
   function bossHome() { const k = [...ALL_ZONES].sort((a, b2) => { const [ax, az] = parseKey(a), [bx, bz] = parseKey(b2); return (Math.abs(bx) + Math.abs(bz)) - (Math.abs(ax) + Math.abs(az)) || bz - az || bx - ax; })[0]; return zoneCenter(k); }
@@ -522,13 +567,14 @@ export function farmScene(region, opts) {
     periodo: () => periodOf(),
     // pular para o próximo período (manhã → tarde → noite)
     nextPeriod() { const p = dayPhase(); const goal = p < 0.42 || p >= 0.96 ? 0.5 : p < 0.6 ? 0.72 : 0.0; timeShift += ((goal - p + 1) % 1) * CYCLE; },
+    setExtra, removeExtra, extraList: () => [...extras].map(([id, e]) => ({ id, kind: e.kind, x: e.x, z: e.z, y: e.y0, obj: e.g })), hungryNow(id) { const w = wilds.get(id); if (w) w.hungry = 0; },
     setWilds, wildList: () => [...wilds.values()], wildPos(id) { return wilds.get(id)?.c.position || null; },
     setSparkles: placeSparkles,
     takeThemeProp(id) { const g = themeFx?.picks.get(id); if (!g) return; bursts.push(...burst(scene, g.position.clone().setY(0.4), ['#ffffff', '#ffd25a', '#ff7ab8', '#7df9ff'], 30, 3)); g.visible = false; },
     setThemeAlive(ids) { if (!themeFx) return; for (const [id, g] of themeFx.picks) { const alive = ids.has(id); if (alive && !g.visible) { g.visible = true; bursts.push(...burst(scene, g.position.clone().setY(0.3), ['#ffffff', '#fff3a0'], 14, 2)); } else if (!alive) g.visible = false; } },
     themeIds() { return themeFx ? [...themeFx.picks.keys()] : []; },
     themePos(id) { return themeFx?.picks.get(id)?.position || null; },
-    setNeeds(fome, sede) { for (const w of walkers) { const want = fome ? '🥕' : sede ? '💧' : null; if (w.need?.userData.e !== want) { if (w.need) w.c.remove(w.need); w.need = null; if (want) { const k = w.c.scale.x; const sp = itemSprite(want, 0.38 / k, '#ff8a5a'); sp.userData.e = want; sp.position.set(0.45 / k, (w.c.userData.height + 0.1) / k, 0); w.c.add(sp); w.need = sp; } } } },
+    setNeeds(fome, sede) { for (const w of walkers) { w.pulaFome = !!fome; const want = fome ? '🥕' : sede ? '💧' : null; if (w.need?.userData.e !== want) { if (w.need) w.c.remove(w.need); w.need = null; if (want) { const k = w.c.scale.x; const sp = itemSprite(want, 0.38 / k, '#ff8a5a'); sp.userData.e = want; sp.position.set(0.45 / k, (w.c.userData.height + 0.1) / k, 0); w.c.add(sp); w.need = sp; } } } },
     setForno(on) { fornoOn = on; },
     // a boia da pescaria: 'espera' balança, 'fisgou' afunda e espirra
     setBobber(x, z, state) {
@@ -559,7 +605,7 @@ export function farmScene(region, opts) {
     // ---------- toque ----------
     pick(ray) {
       const lockHit = ray.intersectObjects(locks, false)[0]; if (lockHit) return { tipo: 'lote', key: lockHit.object.userData.lote, lock: true };
-      const targets = [...[...wilds.values()].map((w) => w.c), ...walkers.map((w) => w.c), ...sparkles, ...(themeFx ? [...themeFx.picks.values()] : []), ...(npc ? [npc] : []), kid, ...[...resObjs.values()].filter((o) => !o.locked).map((o) => o.g), ...[...obraObjs.values()].map((e) => e.g), ...pondObjs, ...locks];
+      const targets = [...[...wilds.values()].map((w) => w.c), ...walkers.map((w) => w.c), ...sparkles, ...[...extras.values()].map((e) => e.g), ...(themeFx ? [...themeFx.picks.values()] : []), ...(npc ? [npc] : []), kid, ...[...resObjs.values()].filter((o) => !o.locked).map((o) => o.g), ...[...obraObjs.values()].map((e) => e.g), ...pondObjs, ...locks];
       const hits = ray.intersectObjects(targets, true);
       const shown = (o) => { for (let q = o; q && q !== world; q = q.parent) if (!q.visible) return false; return true; };
       for (const h of hits) {
@@ -573,6 +619,7 @@ export function farmScene(region, opts) {
         if (o === npc) return { tipo: 'npc', obj: npc };
         const w = walkers.find((x) => x.c === o);
         if (w) return { tipo: h.object.userData.bubble ? 'bolha' : 'amigo', walker: w, obj: h.object };
+        if (o.userData.tipo === 'extra') return { tipo: 'extra', kind: o.userData.kind, id: o.userData.id, x: o.position.x, z: o.position.z, obj: o };
         if (o.userData.tipo === 'recurso') { const r = resObjs.get(o.userData.id); return { tipo: 'recurso', id: o.userData.id, vivo: r.vivo, data: r.data, obj: o }; }
         if (o.userData.tipo === 'obra') return { tipo: 'obra', uid: o.userData.uid, obra: o.userData.obra, obj: o };
         if (o.userData.tipo === 'epoca') return { tipo: 'epoca', id: o.userData.id, obj: o };
@@ -599,6 +646,8 @@ export function farmScene(region, opts) {
       panOff.x = Math.max(-lim, Math.min(lim, tx)) - base.x; panOff.z = Math.max(-lim, Math.min(lim, tz)) - base.z;
     },
     recenter() { recentering = true; },
+    // jogando sem personagem, a câmera vai até o lugar (na corrida ela acompanha as estrelas)
+    lookTo(x, z) { if (!ghost0) return; panOff.set(x - anchor.x, 0, z - anchor.z); recentering = false; },
     zoomBy(k) { zoom = Math.min(1.7, Math.max(0.55, zoom * k)); },
     get camAng() { return camAng; },
     update(t, dt) {
@@ -661,6 +710,7 @@ export function farmScene(region, opts) {
       // ---------- companheiros ----------
       for (const w of walkers) {
         const c = w.c; const ctrl = c.userData.ctrl; let goal = null; const full = false;
+        if (w.pulaFome && !w.job?.p && !w.doing) { w.fomeT = (w.fomeT ?? Math.random() * 2) - dt; if (w.fomeT <= 0) { w.pulos = (w.pulos || 0) + 1; w.fomeT = w.pulos % 3 ? 0.55 : 2.2 + Math.random() * 1.8; ctrl.jump(); } } // com fome: três pulinhos, uma pausa, três pulinhos...
         if (w.happyT > 0) { w.happyT -= dt; ctrl.setWalking(0); }
         else if (full) ctrl.setWalking(0);
         else if (w.job?.p) goal = w.job.p;
@@ -685,13 +735,19 @@ export function farmScene(region, opts) {
         const k = c.scale.x; w.bubbles.forEach((s, i) => { s.position.y = (c.userData.height + 0.45 + Math.sin(t * 3 + i) * 0.08) / k; });
       }
       for (const w of wilds.values()) {
-        const c = w.c, ctrl = c.userData.ctrl;
-        if (w.wait > 0) { w.wait -= dt; ctrl.setWalking(0); }
+        const c = w.c, ctrl = c.userData.ctrl; if (!w.home && !w.snack) { w.hungry -= dt; if (w.hungry <= 0) { w.snack = findSnack(w); w.stuck = 0; if (!w.snack) w.hungry = 20; } }
+        if (w.snack) stepSnack(w, dt, t);
+        else if (w.wait > 0) { w.wait -= dt; ctrl.setWalking(0); }
         else if (w.home) { const d = w.target.clone().sub(c.position); d.y = 0; if (d.length() < 0.3) { w.wait = 2 + Math.random() * 3; w.target.set(w.home[0] + (Math.random() - 0.5) * 5, 0, w.home[1] + (Math.random() - 0.5) * 5); } else { c.position.addScaledVector(d.normalize(), Math.min(d.length(), 0.6 * dt)); c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 4)); ctrl.setWalking(1); } }
         else { const d = w.target.clone().sub(c.position); d.y = 0; if (d.length() < 0.3) { w.wait = 2.5 + Math.random() * 4; const zl = [...zonas]; const [cx, cz] = zoneCenter(zl[Math.floor(Math.random() * zl.length)]); w.target.set(cx + (Math.random() - 0.5) * 8, 0, cz + (Math.random() - 0.5) * 8); } else { const before = c.position.clone(); stepAgent(c.position, w.target, 0.55, dt, w.r); if (c.position.distanceTo(before) < 0.002) w.wait = 0.5, w.target.copy(c.position); c.rotation.y = angTo(c.rotation.y, Math.atan2(d.x, d.z), Math.min(1, dt * 5)); ctrl.setWalking(1); } }
         ctrl.update(t, dt); const k = c.scale.x; w.mark.position.y = (c.userData.height + 0.5 + Math.sin(t * 4) * 0.1) / k;
       }
       mixDay(dayPhase()); flies.update(dt, nightK); for (const f of flies.list) { f.visible = nightK > 0.02; f.position.x += camT.x; f.position.z += camT.z; }
+      for (const [id, e] of extras) {
+        e.t += dt; if (e.up) e.up.position.y = e.fall != null && e.fall < 1 ? e.y0 + (1 - (e.fall = Math.min(1, e.fall + dt * 2.2)) ** 2) * 1.6 : e.y0 + Math.sin(t * 3 + e.x) * (e.kind === 'fruta' ? 0.03 : 0.12);
+        if (e.kind === 'fruta' && e.t > 75) removeExtra(id);
+        else if (e.kind === 'estrela' && Math.hypot(kid.position.x - e.x, kid.position.z - e.z) < 0.95) { removeExtra(id, true); api.onStar?.(id); }
+      }
       if (giftMark) { giftMark.position.y = giftMark.userData.y0 + Math.sin(t * 3) * 0.18; giftMark.material.rotation = Math.sin(t * 2) * 0.15; }
       sparkles.forEach((s, i) => { s.material.rotation = t + i; s.scale.setScalar(0.8 + Math.sin(t * 4 + i) * 0.15); });
       if (npc) { npc.userData.ctrl.update(t, dt); const f = kid.position.clone().sub(npc.position); npc.rotation.y = angTo(npc.rotation.y, Math.atan2(f.x, f.z), Math.min(1, dt * 3)); }

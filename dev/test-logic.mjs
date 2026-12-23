@@ -207,7 +207,7 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
   G.S.regioes.floresta.zonas = [...W.ALL_ZONES]; ok(!B.bossOf('floresta').trancado && B.startBattle('floresta', boss.id, a.uid), 'com todos os lotes abertos dá para enfrentar o chefe'); }
 // desviar do golpe
 { G.setState(G.newState()); const a = G.mix(['trevo', 'trevo', 'trevo']).amigo; a.nivel = 10;
-  const run = (q) => { G.S.selvagemDesde = {}; G.S.selvagens = {}; B.spawnWilds('floresta'); const b = B.startBattle('floresta', B.wildsIn('floresta')[0].id, a.uid); b.me.max = b.me.hp = 9999; b.wild.max = b.wild.hp = 99999; b.wild.moves = ['investida']; b.wild.st.vel = 1; let ped = 0; const evs = [];
+  const run = (q) => { G.S.selvagemDesde = {}; G.S.selvagens = {}; B.spawnWilds('floresta'); const b = B.startBattle('floresta', B.wildsIn('floresta')[0].id, a.uid); b.me.max = b.me.hp = 9999; b.wild.max = b.wild.hp = 99999; b.wild.moves = ['investida']; b.wild.st.vel = 1; b.wild.st.atq = 40; b.wild.nivel = 10; b.wild.el = 'planta'; let ped = 0; const evs = [];
     for (let i = 0; i < 40; i++) evs.push(...B.turn(b, { tipo: 'golpe', id: 'investida' }, () => { ped++; return q; })); return { ped, w: evs.filter((e) => e.quem === 'wild'), me: evs.filter((e) => e.quem === 'me'), b }; };
   const r2 = run(2), r1 = run(1), r0 = run(0); const media = (r) => { const d = r.w.filter((e) => e.dmg); return d.reduce((t, e) => t + e.dmg, 0) / d.length; };
   ok(r2.ped === 20 && r2.w.filter((e) => e.desviou && !e.dmg).length === 20, 'desvio perfeito não leva dano e pede 1 turno de fôlego: ' + r2.ped);
@@ -225,5 +225,19 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
   if (caiu || golpes < 100) { fail++; console.log('FALHA um golpe só derrubou', caiu, 'de', golpes); }
   GG.S.selvagemDesde = { floresta: Date.now() }; BB.spawnWilds('floresta');
   if (BB.wildsIn('floresta').some((w) => w.id === velho.id)) { fail++; console.log('FALHA selvagem nível 30 ficou no mapa de uma equipe nível 3'); }
+}
+{ // mais coisas para fazer no mapa: tesouro, corrida, frutas dos selvagens
+  G.setState(G.newState()); const g = G.S.regioes.floresta; g.zonas = ['0,0', '1,0', '0,1', '-1,0'];
+  const livre = (p, r) => W.insideOpen(g.zonas, p.x, p.z, r) && !G.resourcesOf('floresta').some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + r) && !W.pondsOf('floresta', g.zonas).some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + r);
+  const t1 = G.treasure('floresta'); ok(t1 && livre(t1, 0.8), 'o X do tesouro fica num lugar livre'); ok(G.treasure('floresta') === t1, 'o X não muda de lugar sozinho');
+  const m0 = G.S.moedas, d = G.digTreasure('floresta'); ok(d.itens.length === 2 && d.itens.every((x) => D.ITEMS[x]) && G.S.moedas > m0 && !G.treasure('floresta'), 'cavar dá prêmio e o X some');
+  ok(G.digTreasure('floresta').erro && G.treasure('floresta', Date.now() + G.DIG_EVERY + 1000), 'outro X aparece depois de 5 minutos');
+  let ruins = 0; for (let i = 0; i < 40; i++) { const f = G.raceFlag('floresta'); const P = G.racePath('floresta', f.x, f.z); if (P.pts.length !== 8 || !P.pts.every((p) => livre(p, 0.5)) || P.tempo < 15 || P.tempo > 60) ruins++; }
+  ok(!ruins, 'a corrida tem 8 estrelas em lugares livres e tempo justo');
+  const n0 = G.count('disco'), r8 = G.finishRace('floresta', 8, 8, 20.5); ok(r8.tudo && r8.recorde && G.count('disco') === n0 + 2 && !G.raceFlag('floresta'), 'pegar todas dá 2 discos e a bandeira descansa');
+  ok(!G.finishRace('floresta', 8, 8, 25).recorde && G.finishRace('floresta', 3, 8, 30).itens.length === 0, 'recorde só quando é mais rápido');
+  const b2 = G.newState(); G.setState(b2); G.S.regioes.floresta.zonas = ['0,0']; ok(!G.raceFlag('floresta'), 'com um lote só ainda não tem corrida');
+  const a = G.mix(['trevo', 'trevo', 'trevo']).amigo; a.nivel = 10; G.S.selvagemDesde = {}; B.spawnWilds('floresta'); const w = B.wildsIn('floresta')[0];
+  const c0 = B.catchChance(B.startBattle('floresta', w.id, a.uid)); B.fedWild('floresta', w.id); const c1 = B.catchChance(B.startBattle('floresta', w.id, a.uid)); ok(c1 > c0 && c1 < c0 * 1.3, 'selvagem de barriga cheia é mais fácil de capturar');
 }
 console.log(fail ? `${fail} FALHA(S)` : 'tudo certo');

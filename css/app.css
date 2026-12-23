@@ -975,3 +975,11 @@ body.battling #nav, body.battling #guide { display: none !important; }
 .dodge.now .dg-ring { border-color: #5fff8a; }
 .dodge.good .dg-core { transform: scale(1.2); opacity: .5; transition: all .18s; }
 .dodge.bad .dg-core, .dodge.near .dg-core { opacity: .3; transition: opacity .18s; }
+
+/* corrida das estrelas (rodada 24) */
+.race-hud { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 30; display: flex; flex-wrap: wrap; gap: 2px 16px; justify-content: center; align-items: center; min-width: 200px; padding: 8px 18px 10px; border-radius: 18px; background: rgba(22, 58, 76, .92); color: #fff; font-size: 22px; font-weight: 700; border: 3px solid #ffd25a; pointer-events: none; }
+.race-bar { flex-basis: 100%; height: 8px; border-radius: 6px; background: rgba(255, 255, 255, .22); overflow: hidden; }
+.race-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffb03c, #ffe066); }
+.race-hud.hurry { border-color: #ff5a4a; }
+.race-hud.hurry .race-bar i { background: #ff5a4a; }
+.fed-note { margin: 4px 0; padding: 6px 12px; border-radius: 12px; background: #e6f7d2; color: #3f7a1e; font-weight: 700; }

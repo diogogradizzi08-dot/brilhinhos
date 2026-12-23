@@ -181,7 +181,7 @@ function fighter(spId, nivel, seed, treino, extra = {}) {
 export const eff = (f, k) => f.st[k] * (f.mods?.[k]?.mult || 1);
 export function startBattle(rid, wildId, uid) {
   const w = findFoe(rid, wildId); const a = S().amigos.find((x) => x.uid === uid); if (!w || !a || w.trancado) return null;
-  const wf = fighter(w.sp, w.nivel, w.seed, {}, { shiny: w.shiny, nome: w.chefe ? w.nomeChefe : SPECIES[w.sp].nome });
+  const wf = fighter(w.sp, w.nivel, w.seed, {}, { shiny: w.shiny, comeu: !!w.comeu, nome: w.chefe ? w.nomeChefe : SPECIES[w.sp].nome });
   if (w.chefe) { for (const k of ['atq', 'def', 'vel']) wf.st[k] = Math.round(wf.st[k] * w.boost); wf.max = wf.hp = Math.round(wf.st.hp * 1.4); }
   return {
     rid, wildId, fim: null, log: [], turno: 1, usados: [uid], caidos: [], chefe: !!w.chefe,
@@ -272,17 +272,19 @@ export function* turnSteps(b, action) {
 export const canSwitch = (b) => S().amigos.filter((a) => !b.caidos.includes(a.uid) && a.uid !== b.me.uid);
 export const needSwitch = (b) => !b.fim && b.me.hp <= 0;
 
+// o selvagem que comeu fruta da árvore fica de barriga cheia e mais calmo: 25% mais fácil de capturar
+export function fedWild(rid, id) { const w = wildsIn(rid).find((x) => x.id === id); if (w && !w.comeu) { w.comeu = true; G.save(); } return !!w; }
 // ---------- captura com o Disco ----------
 export const DISCS = { disco: { nome: 'Disco Estrelado', mul: 1 }, disco2: { nome: 'Disco Supernova', mul: 2 } };
 const RAR_CATCH = { comum: 1, incomum: 0.85, raro: 0.65, epico: 0.42, lendario: 0.25, mitico: 0.12 };
 export function catchChance(b, item = 'disco') {
   const w = b.wild; if (w.hp <= 0) return 0;
   const vida = w.hp / w.max; const lv = clamp(1 - (w.nivel - b.me.nivel) * 0.03, 0.6, 1.2);
-  const base = (0.18 + (1 - vida) * 0.72) * RAR_CATCH[SPECIES[w.sp].rar] * DISCS[item].mul * lv;
+  const base = (0.18 + (1 - vida) * 0.72) * RAR_CATCH[SPECIES[w.sp].rar] * DISCS[item].mul * lv * (w.comeu ? 1.25 : 1);
   return clamp(base, 0.04, 0.97);
 }
 // palavra para a criança: em vez de porcentagem
-export const chanceWord = (p) => (p >= 0.8 ? 'Muito fácil!' : p >= 0.55 ? 'Boa chance' : p >= 0.3 ? 'Pode dar!' : p >= 0.15 ? 'Difícil...' : 'Quase impossível');
+export const chanceWord = (p) => (p >= 0.8 ? 'Muito fácil!' : p >= 0.55 ? 'Boa chance' : p >= 0.3 ? 'Pode dar!' : p >= 0.15 ? 'Baixe mais a vida dele' : 'Baixe bastante a vida dele');
 export function throwDisc(b, item = 'disco') {
   if (b.fim || b.chefe || b.wild.hp <= 0 || !G.has(item)) return null;
   G.useItem(item);

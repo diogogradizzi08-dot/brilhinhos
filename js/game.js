@@ -618,6 +618,67 @@ function takeTreeGift(rid, id) {
   const g = S.regioes[rid]; if (g.presente !== id) return null;
   g.presente = null; g.presenteDesde = now(); return openTreeGift();
 }
+// ---------- mais coisas para fazer no mapa (rodada 24): tesouro enterrado, corrida e frutas que caem ----------
+// um lugar livre dentro dos lotes abertos (longe de árvore, água e construção); perto = [x, z, min, max]
+export function freeSpot(rid, r = 0.8, perto = null, evitar = []) {
+  const g = S.regioes[rid]; const res = resourcesOf(rid), pd = pondsOf(rid, g.zonas);
+  for (let i = 0; i < 300; i++) {
+    let x, z;
+    if (perto) { const a = rnd() * Math.PI * 2, d = perto[2] + rnd() * (perto[3] - perto[2]); x = perto[0] + Math.cos(a) * d; z = perto[1] + Math.sin(a) * d; }
+    else { const [zx, zz] = pick(g.zonas).split(',').map(Number); x = zx * 10 + (rnd() - 0.5) * 8.4; z = zz * 10 + (rnd() - 0.5) * 8.4; }
+    if (!insideOpen(g.zonas, x, z, r)) continue;
+    if (res.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 0.3) || pd.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 0.3)) continue;
+    if (g.obras.some((o) => Math.hypot(o.x - x, o.z - z) < BUILDINGS[o.tipo].r + r + 0.3)) continue;
+    if (Math.hypot(NPC_SPOT[0] - x, NPC_SPOT[1] - z) < 1.8 + r || evitar.some(([ax, az, ar]) => Math.hypot(ax - x, az - z) < ar)) continue;
+    return { x, z };
+  }
+  return null;
+}
+// ❌ o X do tesouro: um por mundo; depois de cavar, outro aparece em 5 minutos, em outro lugar
+export const DIG_EVERY = 5 * 60 * 1000;
+export function treasure(rid, t = now()) {
+  const g = S.regioes[rid]; if (!g?.aberta) return null;
+  if (g.tesouro && !g.obras.some((o) => Math.hypot(o.x - g.tesouro.x, o.z - g.tesouro.z) < BUILDINGS[o.tipo].r + 0.6)) return g.tesouro;
+  g.tesouro = null; if (t - (g.tesouroDesde || 0) < DIG_EVERY) return null;
+  const p = freeSpot(rid, 0.8, null, [[0, 2, 3]]); if (!p) return null;
+  g.tesouro = { ...p, id: Math.floor(t / 1000) }; save(); return g.tesouro;
+}
+export function digTreasure(rid) {
+  const g = S.regioes[rid]; if (!g.tesouro) return { erro: 'Já foi desenterrado!' };
+  if (tired()) return { erro: 'Você está cansado! Coma algo 🍽️' };
+  const I = EL_ITEMS[regionById(rid).el]; g.tesouro = null; g.tesouroDesde = now();
+  const itens = [weighted([[I.comum, 34], [I.incomum, 34], ['ferro', 14], [I.raro, 8]]), weighted([['disco', 40], ['disco2', 12], ['mel_vida', 12], ['suco_forca', 12], ['cha_escudo', 12], ['bala_vento', 12]])];
+  const moedas = 8 + Math.floor(rnd() * 9) + farmTier(rid) * 2;
+  for (const it of itens) addItem(it); S.moedas += moedas; spend(rid, 3); addXp(2); addFarmXp(rid, 3); S.stats.tesouros = (S.stats.tesouros || 0) + 1; save();
+  return { itens, moedas };
+}
+// 🏁 a corrida das estrelas: 8 estrelas em fila pelos lotes, contra o relógio
+export const RACE_REST = 3 * 60 * 1000, RACE_STARS = 8, KID_SPEED = 3.4;
+export function raceFlag(rid, t = now()) {
+  const g = S.regioes[rid]; if (!g?.aberta || g.zonas.length < 2) return null; const c = (g.corrida ||= {});
+  if (t - (c.desde || 0) < RACE_REST) return null;
+  if (c.x != null && !g.obras.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < BUILDINGS[o.tipo].r + 0.6)) return c;
+  const p = freeSpot(rid, 0.9, null, [[0, 2, 2.5], ...(g.tesouro ? [[g.tesouro.x, g.tesouro.z, 3]] : [])]); if (!p) return null;
+  c.x = p.x; c.z = p.z; save(); return c;
+}
+export function racePath(rid, x, z) {
+  const pts = []; let cx = x, cz = z, len = 0;
+  for (let i = 0; i < RACE_STARS; i++) {
+    const ev = pts.map((p) => [p.x, p.z, 2.2]);
+    const p = freeSpot(rid, 0.6, [cx, cz, 3.5, 7], ev) || freeSpot(rid, 0.5, [cx, cz, 2, 12], ev); if (!p) break;
+    pts.push(p); len += Math.hypot(p.x - cx, p.z - cz); cx = p.x; cz = p.z;
+  }
+  return { pts, tempo: Math.round((len / KID_SPEED) * 1.55 + pts.length * 0.9 + 3) };
+}
+export function finishRace(rid, n, total, segundos) {
+  const c = (S.regioes[rid].corrida ||= {}); c.desde = now(); c.x = null; const tudo = total > 0 && n >= total;
+  const itens = tudo ? ['disco', 'disco'] : n >= Math.ceil(total / 2) ? ['disco'] : []; const moedas = n * 2 + (tudo ? 8 : 0);
+  const recorde = tudo && (!c.melhor || segundos < c.melhor); if (recorde) c.melhor = segundos;
+  for (const it of itens) addItem(it); S.moedas += moedas; addXp(Math.ceil(n / 2)); addFarmXp(rid, Math.ceil(n / 2)); if (tudo) S.stats.corridas = (S.stats.corridas || 0) + 1; save();
+  return { itens, moedas, tudo, recorde, melhor: c.melhor };
+}
+// 🍎 fruta que um bicho selvagem derrubou da árvore
+export function pickFallen(rid) { addItem('fruta'); addFarmXp(rid, 1); save(); return 'fruta'; }
 export function playerGather(rid, id) {
   const st = resState(rid, id); const res = resourcesOf(rid).find((r) => r.id === id);
   if (!res) return { erro: 'Isso não está aqui.' };

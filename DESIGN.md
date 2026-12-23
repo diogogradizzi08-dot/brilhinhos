@@ -400,3 +400,13 @@ companheiros, apelidos e o guia Raiozinho nos primeiros passos.
 - O turno virou um gerador (`turnSteps`) que para antes do golpe e espera a resposta; `turn` continua resolvendo tudo de uma vez para testes e simulação.
 - **Boquinha para todos** (`smile`): borboleta, joaninha, trilobita, água-viva, polvo, amonite, peixe e arraia ganharam sorriso (eram os que não tinham boca).
 - **Ninguém cai com um golpe só** (`MAX_GOLPE`): um golpe do selvagem tira no máximo 50% da vida total, o do chefe 70%. O chefe sobe no máximo 5 níveis com as revanches.
+
+## Rodada 24 — mapa mais cheio de coisas para fazer (pedido do Henrique)
+
+O pedido era "mapa maior", mas a explicação foi "com mais coisas para fazer": o mapa ficou mais denso, não maior.
+
+- **Selvagens comem das árvores**: de tempos em tempos vão até a árvore ou arbusto mais perto, sacodem, comem e deixam 1 ou 2 frutas 🍎 no chão (somem em 75 s; tocar pega). Quem comeu fica 25% mais fácil de capturar (`fedWild`).
+- **Tesouro enterrado ❌**: um por mundo; cavar dá moedas, item do elemento e disco ou comida de treino. Volta em 5 min, em outro lugar.
+- **Corrida das Estrelas 🏁**: 8 estrelas contra o relógio, com recorde por mundo; precisa de 2 lotes. Volta em 3 min.
+- **Com fome, os seus bichos pulam**: três pulinhos, uma pausa, três pulinhos (junto com a 🥕 em cima e o barulhinho), até ter comida na cesta.
+- **Batalha com frases gentis** (pedido do Henrique: "foi fraquinho" parecia xingamento): o texto nunca diminui a criança nem o bicho; quando algo não funciona, ele diz o que tentar.

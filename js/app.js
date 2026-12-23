@@ -153,15 +153,15 @@ function wildModal(rid, id) {
       h('div', { class: 'wild-head' }, h('img', { src: thumb(w.sp, { shiny: w.shiny, size: 160 }) }),
         h('div', {}, h('b', { style: 'font-size:22px' }, s.nome), h('div', { class: 'row wrap' }, h('span', { class: 'lvl-pill2' }, `Nv ${w.nivel}`), elChip(s.el), rarBadge(s.rar)), statRow(st),
           h('small', { class: 'muted' }, w.chefe ? 'Chefe não pode ser capturado. Vença e ganhe um prêmio grande!' : 'Deixe a vida dele baixa e jogue o 🥏 Disco Estrelado para capturar!'))),
-      h('b', {}, 'Quem vai lutar?'));
+      w.comeu ? h('p', { class: 'fed-note' }, '😋 Comeu fruta e está de barriga cheia: mais fácil de capturar!') : null, h('b', {}, 'Quem vai lutar?'));
     const grid = h('div', { class: 'grid fight-pick' });
     const team = [...S().amigos].sort((a, b) => B.power(B.statsOf(b)) - B.power(B.statsOf(a)));
     if (!team.length) grid.append(h('p', { class: 'muted' }, 'Você ainda não tem bichos. Forje um na Forja! 🔨'));
     for (const a of team) {
       const tm = B.typeMul(SPECIES[a.sp].el, s.el);
-      grid.append(monCard(a, () => { play('tap'); close(); go('batalha', { rid, id, uid: a.uid }); }, { tag: tm > 1 ? '💪' : tm < 1 ? '😟' : '' }));
+      grid.append(monCard(a, () => { play('tap'); close(); go('batalha', { rid, id, uid: a.uid }); }, { tag: tm > 1 ? '💪' : tm < 1 ? '🛡️' : '' }));
     }
-    box.append(grid, h('small', { class: 'muted' }, '💪 = forte contra ele · 😟 = fraco contra ele'), h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Agora não')));
+    box.append(grid, h('small', { class: 'muted' }, '💪 = ótimo contra ele · 🛡️ = ele resiste, tira menos vida'), h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Agora não')));
   }, { wide: true });
 }
 // treino: comidas feitas na Bancada que deixam um atributo mais forte para sempre (até 10 vezes cada)
@@ -233,7 +233,7 @@ function renderBatalha(sc, arg) {
         const golpeando = arena.attack(atk, mv);
         if (e.desviou) { await wait(mv.anim === 'rapido' ? 0 : 130); play('dodge'); popNum(def, 'Desviou!', '#7df9ff'); await Promise.all([golpeando, arena.dodge(def)]); await say(def === 'me' ? `${b.me.nome} desviou do golpe! 💨` : `${b.wild.nome} desviou! 😮`, 800); continue; }
         await golpeando;
-        if (e.errou) { await arena.miss(def); await say('Errou! 💨', 700); continue; }
+        if (e.errou) { await arena.miss(def); await say(e.quem === 'me' ? 'Quase! Passou pertinho 💨' : 'Ufa, ele errou! 😄', 700); continue; }
         if (e.efeito === 'cura') { popNum(atk, '+' + e.valor, '#5fd27a'); if (atk === 'me') { await CM.anim(hpMe, hpMe + e.valor); hpMe += e.valor; } else { await CW.anim(hpW, hpW + e.valor); hpW += e.valor; } await say(`${e.nome} recuperou ${e.valor} de vida! 💖`, 800); continue; }
         if (e.efeito === 'buff') { CM.draw(hpMe); CW.draw(hpW); await say(`${e.nome} ficou com mais ${B.STATS.find((x) => x.id === e.stat).nome.toLowerCase()}! ${mv.icone}⬆`, 900); continue; }
         if (e.efeito === 'debuff') { CM.draw(hpMe); CW.draw(hpW); const alvo = def === 'me' ? b.me.nome : b.wild.nome; await say(e.stat === 'vel' ? `${alvo} ficou lento! 🐌` : `${alvo} ficou com menos força! ⬇`, 900); continue; }
@@ -242,7 +242,7 @@ function renderBatalha(sc, arg) {
         if (def === 'me') { const to = hpMe - e.dmg; await CM.anim(hpMe, Math.max(0, to)); hpMe = Math.max(0, to); } else { const to = hpW - e.dmg; await CW.anim(hpW, Math.max(0, to)); hpW = Math.max(0, to); }
         if (e.raspao) await say('Quase! Pegou só de raspão! 😅', 750);
         if (e.crit) await say('Golpe certeiro! ⭐', 650);
-        if (e.tm > 1) await say('Foi super forte! 💥', 750); else if (e.tm < 1) await say('Foi fraquinho... 😅', 750);
+        if (e.tm > 1) await say('Foi super forte! 💥', 750); else if (e.tm < 1) await say(e.quem === 'me' ? '🛡️ Tirou pouca vida: ele é resistente a esse golpe!' : `${b.me.nome} aguentou firme! 💪`, 900);
       } else if (e.tipo === 'disco') {
         await say(`Você jogou o ${e.item === 'disco2' ? '💫 Disco Supernova' : '🥏 Disco Estrelado'}!`, 300); play('disc');
         await arena.throwDisc(e, e.item);
@@ -284,7 +284,7 @@ function renderBatalha(sc, arg) {
     panel.innerHTML = '';
     for (const id of b.me.moves) {
       const m = B.MOVES[id]; const rec = b.me.rec[id] || 0; const tm = m.pow ? B.typeMul(m.el, b.wild.el) : 1; const st = B.powStars(m);
-      const sub = rec > 0 ? `⏳ descansando (${rec})` : m.desc ? m.desc : tm > 1 ? 'forte contra ele! 💪' : tm < 1 ? 'fraco contra ele 😟' : m.el === 'normal' ? 'golpe de corpo' : `golpe de ${ELEMENTS[m.el].nome}`;
+      const sub = rec > 0 ? `⏳ descansando (${rec})` : m.desc ? m.desc : tm > 1 ? 'forte contra ele! 💪' : tm < 1 ? 'ele resiste: tira menos vida 🛡️' : m.el === 'normal' ? 'golpe de corpo' : `golpe de ${ELEMENTS[m.el].nome}`;
       panel.append(h('button', { class: 'bt-btn move' + (tm > 1 && !rec ? ' super' : ''), disabled: rec > 0, style: `--mc:${m.el === 'normal' ? (m.tipo ? '#8a7aff' : '#9aa8c8') : ELEMENTS[m.el].cores[0]}`, onclick: () => { play('tap'); doTurn({ tipo: 'golpe', id }); } },
         h('span', {}, m.icone), h('b', {}, m.nome), st ? h('i', { class: 'pow-stars' }, '⭐'.repeat(st)) : h('i', { class: 'pow-stars' }, '✨ especial'), h('small', {}, sub)));
     }
@@ -303,7 +303,7 @@ function renderBatalha(sc, arg) {
     modal((box, close) => {
       box.append(h('h2', {}, forced ? 'Quem entra agora?' : 'Trocar de bicho'), forced ? null : h('p', { class: 'muted' }, 'Trocar gasta a sua vez.'));
       const grid = h('div', { class: 'grid fight-pick' });
-      for (const a of B.canSwitch(b)) { const tm = B.typeMul(SPECIES[a.sp].el, b.wild.el); grid.append(monCard(a, () => { play('tap'); close(); doTurn({ tipo: 'trocar', uid: a.uid, gratis: forced }); }, { tag: tm > 1 ? '💪' : tm < 1 ? '😟' : '' })); }
+      for (const a of B.canSwitch(b)) { const tm = B.typeMul(SPECIES[a.sp].el, b.wild.el); grid.append(monCard(a, () => { play('tap'); close(); doTurn({ tipo: 'trocar', uid: a.uid, gratis: forced }); }, { tag: tm > 1 ? '💪' : tm < 1 ? '🛡️' : '' })); }
       box.append(grid, forced ? null : h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Voltar')));
     }, { wide: true, locked: forced });
   }
@@ -316,7 +316,7 @@ function renderBatalha(sc, arg) {
         box.append(h('div', { class: 'big' }, '🥏✨'), h('h2', {}, `Você capturou ${SPECIES[a.sp].nome}!`), h('img', { class: 'catch-img', src: thumb(a.sp, { shiny: a.shiny, size: 192 }) }),
           h('p', {}, `Ele entrou na sua equipe no nível ${a.nivel}.${e.novo ? ' 📖 Novo no Códice!' : ''}`));
       } else if (e.fim === 'venceu') box.append(h('div', { class: 'big' }, b.chefe ? '👑🏆' : '🏆'), h('h2', {}, b.chefe ? `Você venceu o chefe ${b.wild.nome}!` : 'Você venceu!'), h('p', {}, b.chefe ? 'O chefe foi derrotado! Ele volta mais forte depois.' : `${b.wild.nome} fugiu correndo. (Para capturar, jogue o disco antes da vida acabar!)`));
-      else if (e.fim === 'perdeu') box.append(h('div', { class: 'big' }, '😴'), h('h2', {}, 'Seus bichos cansaram...'), h('p', {}, 'Treine, evolua e tente de novo! Eles já descansaram.'));
+      else if (e.fim === 'perdeu') box.append(h('div', { class: 'big' }, '😴'), h('h2', {}, 'Foi uma boa luta!'), h('p', {}, 'Seus bichos já descansaram. Treine um pouquinho e tente de novo, você consegue! 💪'));
       else box.append(h('div', { class: 'big' }, '🏃'), h('h2', {}, 'Você fugiu!'));
       if (e.xp) box.append(h('div', { class: 'reward-row' }, h('span', { class: 'chip' }, `⭐ +${e.xp} experiência`), h('span', { class: 'chip' }, `🪙 +${e.moedas}`), ...(e.premio ? Object.entries(e.premio).map(([k, n]) => h('span', { class: 'chip' }, `${k === 'brilho' ? GROW_ITEM.emoji : ITEMS[k].emoji} +${n}`)) : [])),
         ...(e.subiu || []).map((u) => h('p', { class: 'lvl-up' }, `🎉 ${u.nome} subiu para o nível ${u.nivel}!`)));
@@ -1050,6 +1050,52 @@ function renderFazenda(sc, arg) {
     } });
   }
   function pickSparkle(obj) { farm.walkTo(obj.position.x, obj.position.z, { stopAt: 0.5, marker: false, onArrive: () => farm.kidAct('catar', 0.7, null, () => { if (!obj.parent) return; const item = G.collectSparkle(r.id); if (!item) return; play('coin'); farm.popAt(obj, '#fff3a0'); farm.setSparkles(S().regioes[r.id].brilhos); lastSpark = S().regioes[r.id].brilhos; flyItems([item], farm.kid); flushNotices(); }) }); }
+  // ---------- mais coisas para fazer no mapa (rodada 24) ----------
+  let race = null;
+  function syncExtras() {
+    const t = G.treasure(r.id); const has = farm.extraList();
+    for (const e of has) if ((e.kind === 'x' && e.id !== 'x' + t?.id) || (e.kind === 'bandeira' && race)) farm.removeExtra(e.id);
+    if (t) farm.setExtra('x' + t.id, 'x', t.x, t.z);
+    const f = race ? null : G.raceFlag(r.id); if (f) farm.setExtra('bandeira', 'bandeira', f.x, f.z); else farm.removeExtra('bandeira');
+  }
+  function touchExtra(hit) {
+    if (hit.kind === 'estrela') { if (!race?.ini) return; play('tap'); farm.walkTo(hit.x, hit.z); return; }
+    if (hit.kind === 'bandeira') { play('pop'); return raceModal(); }
+    if (race) { farm.walkTo(hit.x, hit.z); return; }
+    play('tap');
+    if (hit.kind === 'fruta') farm.walkTo(hit.x, hit.z, { stopAt: 0.5, onArrive: () => farm.kidAct('catar', 0.6, null, () => { if (!farm.extraList().some((e) => e.id === hit.id)) return; farm.removeExtra(hit.id, true); play('collect'); flyItems([G.pickFallen(r.id)], farm.kid); updateHud(); flushNotices(); }) });
+    if (hit.kind === 'x') farm.walkTo(hit.x, hit.z, { stopAt: 0.9, onArrive: () => {
+      if (G.tired()) { play('sad'); say('😴 Cansado! Coma algo 🍽️', farm.kid, 1.4); return; }
+      let n = 0; const cava = () => farm.kidAct('minerar', 0.9, () => { play('anvil', 1); farm.popAt(farm.kid.position.clone().set(hit.x, 0.3, hit.z), ['#c9a06a', '#8a6a44', '#ffd27a'], 12); }, () => {
+        if (++n < 3) return cava();
+        const out = G.digTreasure(r.id); if (out.erro) { say(out.erro, farm.kid, 1.4); return; }
+        farm.removeExtra(hit.id, true); play('fanfare'); farm.popAt(farm.kid.position.clone().set(hit.x, 0.8, hit.z), ['#ffd25a', '#fff3a0', '#ffffff'], 50); flyItems(out.itens, farm.kid); say(`💰 Tesouro! +${out.moedas} moedas`, farm.kid, 1.8); farm.kidAct('comemorar', 1); updateHud(); flushNotices(); sync();
+      }); cava(); } });
+  }
+  function raceModal() {
+    const m = g.corrida?.melhor;
+    modal((box, close) => box.append(h('div', { class: 'big' }, '🏁⭐'), h('h2', {}, 'Corrida das Estrelas'), h('p', {}, 'Corra e pegue todas as estrelas antes do tempo acabar! Toque nas estrelas para correr até elas.'), h('p', { class: 'muted' }, m ? `Seu recorde aqui: ${m} segundos` : 'Pegando todas, você ganha 2 🥏 Discos Estrelados!'),
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', onclick: close }, 'Agora não'), h('button', { class: 'btn green', onclick: () => { close(); startRace(); } }, '🏃 Começar!'))));
+  }
+  function startRace() {
+    const f = G.raceFlag(r.id); if (!f || race) return; const P = G.racePath(r.id, f.x, f.z); if (P.pts.length < 4) { say('🏁 Abra mais um lote para ter espaço para correr!'); return; }
+    if (G.playsDirect()) { P.tempo = Math.round(P.tempo * 0.6); farm.lookTo(f.x, f.z); }
+    race = { n: 0, total: P.pts.length, ini: 0, left: P.tempo }; closeMenu(); syncExtras(); P.pts.forEach((p, i) => farm.setExtra('e' + i, 'estrela', p.x, p.z));
+    const num = h('b', {}, `⭐ 0/${race.total}`), clock = h('span', {}, `⏱️ ${P.tempo}`), bar = h('i', { style: 'width:100%' }); const hud = race.hud = h('div', { class: 'race-hud' }, num, clock, h('div', { class: 'race-bar' }, bar)); document.body.append(hud);
+    race.paint = () => { num.textContent = `⭐ ${race.n}/${race.total}`; };
+    if (Math.hypot(farm.kidPos.x - f.x, farm.kidPos.z - f.z) > 1.2) farm.walkTo(f.x, f.z);
+    let c = 3; const tick = () => { if (!race) return; if (c > 0) { play('tap'); clock.textContent = `${c}…`; c--; race.iv = setTimeout(tick, 700); return; } play('fanfare'); clock.textContent = 'JÁ!'; race.ini = performance.now(); race.iv = setInterval(() => { const left = P.tempo - (performance.now() - race.ini) / 1000; clock.textContent = `⏱️ ${Math.max(0, Math.ceil(left))}`; bar.style.width = Math.max(0, left / P.tempo * 100) + '%'; hud.classList.toggle('hurry', left < 6); if (left <= 0) endRace(); }, 150); }; tick();
+  }
+  function stopRace() { if (!race) return; clearTimeout(race.iv); clearInterval(race.iv); race.hud.remove(); race = null; }
+  function endRace() {
+    if (!race) return; const { n, total, ini } = race; const secs = ini ? Math.round((performance.now() - ini) / 100) / 10 : 0; stopRace();
+    for (const e of farm.extraList()) if (e.kind === 'estrela') farm.removeExtra(e.id);
+    const out = G.finishRace(r.id, n, total, secs); play(out.tudo ? 'fanfare' : 'pop'); farm.kidAct(out.tudo ? 'comemorar' : 'acenar', 1.4); updateHud();
+    modal((box, close) => box.append(h('div', { class: 'big' }, out.tudo ? '🏆⭐' : '⭐'), h('h2', {}, out.tudo ? 'Pegou todas!' : `Você pegou ${n} de ${total}!`), out.recorde ? h('p', {}, h('b', {}, `🎉 Novo recorde: ${secs} segundos!`)) : h('p', {}, out.tudo ? `Tempo: ${secs} segundos. Recorde: ${out.melhor}` : 'Quase! Tente de novo daqui a pouquinho.'),
+      h('p', { class: 'muted' }, `Ganhou ${out.moedas} moedas${out.itens.length ? ` e ${out.itens.length} 🥏` : ''}. A bandeira volta em 3 minutos.`), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { close(); flushNotices(); sync(); } }, 'Oba!'))));
+  }
+  farm.onStar = () => { if (!race) return; race.n++; race.paint(); play('coin'); { const k = farm.kidPos; const nx = farm.extraList().filter((e) => e.kind === 'estrela').sort((a, b) => Math.hypot(a.x - k.x, a.z - k.z) - Math.hypot(b.x - k.x, b.z - k.z))[0]; if (nx) farm.lookTo((nx.x * 2 + k.x) / 3, (nx.z * 2 + k.z) / 3); } if (race.n >= race.total) endRace(); };
+  farm.onWildEat = (id) => { B.fedWild(r.id, id); play('pop'); };
   function pickTheme(id) { const p = farm.themePos(id); if (!p) return; farm.walkTo(p.x, p.z, { stopAt: 0.6, marker: false, onArrive: () => farm.kidAct('catar', 1.0, null, () => { const got = G.collectThemeProp(r.id, id); if (!got) return; play('fanfare'); farm.takeThemeProp(id); flyItems(got, farm.kid); flushNotices(); sync(); }) }); }
   // ---------- modo edição (mover, girar e guardar o que já é seu) e modo construir (fazer coisa nova) ----------
   // nos dois a fazendinha fica livre: some a barra de baixo, as laterais e os avisos; só fica o inventário embaixo
@@ -1186,9 +1232,11 @@ function renderFazenda(sc, arg) {
       return;
     }
     // bicho selvagem: um toque perto dele (ou do "!") já conta — ele anda e é pequeno
-    if (hit.tipo !== 'selvagem') { let bw = null, bd = ['chao', 'longe', 'lote'].includes(hit.tipo) ? 80 : 40; for (const w of farm.wildList()) { for (const dy of [w.c.userData.height * 0.5, w.c.userData.height + 0.5]) { const p = toScreen(w.c, dy); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; bw = w; } } } if (bw) hit = { tipo: 'selvagem', id: bw.id, obj: bw.c }; }
+    // os marcos (bandeira, X, estrela) aparecem por cima de tudo, então o toque neles também ganha de tudo
+    if (hit.tipo !== 'extra' && !hit.lock) { let be = null, bd = 60; for (const x of farm.extraList()) { if (hit.tipo !== 'chao' && !race) { if (x.kind === 'fruta' && hit.tipo !== 'recurso') continue; const q = toScreen(x.obj, x.y); if (Math.hypot(q.x - e.clientX, q.y - e.clientY) > (x.kind === 'fruta' ? 34 : 42)) continue; be = x; break; } const p = toScreen(x.obj, 0.5); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; be = x; } } if (be) hit = { tipo: 'extra', ...be }; }
+    if (hit.tipo !== 'selvagem' && hit.tipo !== 'extra' && !race) { let bw = null, bd = ['chao', 'longe', 'lote'].includes(hit.tipo) ? 80 : 40; for (const w of farm.wildList()) { for (const dy of [w.c.userData.height * 0.5, w.c.userData.height + 0.5]) { const p = toScreen(w.c, dy); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; bw = w; } } } if (bw) hit = { tipo: 'selvagem', id: bw.id, obj: bw.c }; }
     // os companheiros são pequenos: um toque perto deles conta como toque neles
-    if (!['brilho', 'npc', 'bolha', 'amigo', 'eu', 'lote', 'selvagem'].includes(hit.tipo) || (hit.tipo === 'lote' && !hit.lock)) {
+    if (!race && !['brilho', 'npc', 'bolha', 'amigo', 'eu', 'lote', 'selvagem', 'extra'].includes(hit.tipo) || (hit.tipo === 'lote' && !hit.lock)) {
       let best = null, bd = ['chao', 'longe', 'lote'].includes(hit.tipo) ? 56 : 24;
       for (const w of farm.walkers) { const p = toScreen(w.c, w.c.userData.height * 0.5); const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < bd) { bd = d; best = w; } }
       if (best) hit = { tipo: 'amigo', walker: best, obj: best.c };
@@ -1200,7 +1248,8 @@ function renderFazenda(sc, arg) {
       case 'lote': play('tap'); if (G.expandOptions(r.id).includes(hit.key)) expandZoneModal(r, hit.key); else say('🔒 Abra primeiro um lote vizinho a este'); break;
       case 'bolha': { play('tap'); const a = S().amigos.find((x) => x.uid === hit.walker.uid); if (a?.bolsa?.length) { collectFrom(a); sync(); } else menuFor(hit, e.clientX, e.clientY); break; }
       case 'amigo': play('tap'); menuFor(hit, e.clientX, e.clientY); break;
-      case 'selvagem': play('pop'); wildModal(r.id, hit.id); break;
+      case 'selvagem': play('pop'); if (race) farm.walkTo(hit.obj.position.x, hit.obj.position.z); else wildModal(r.id, hit.id); break;
+      case 'extra': touchExtra(hit); break;
       default: play('tap'); menuFor(hit, e.clientX, e.clientY);
     }
   };
@@ -1231,7 +1280,7 @@ function renderFazenda(sc, arg) {
       else if (o.st === 'pronto' && farm.timerState(k) && !farm.timerState(k).done) farm.finishTimer(k);
     }
     for (const k of farm.timerKeys()) if (k !== 'kid' && !live.has(k) && !farm.timerState(k)?.done) farm.clearTimer(k);
-    B.spawnWilds(r.id); farm.setWilds(wildsView(r.id)); farm.setGiftTree(G.giftTree(r.id));
+    B.spawnWilds(r.id); farm.setWilds(wildsView(r.id)); farm.setGiftTree(G.giftTree(r.id)); syncExtras();
     farm.setResources(resourcesView(r).filter((x) => !x.bloqueado));
     farm.setObras(obrasView(r.id));
     farm.setForno(G.amigosEm(r.id).some((a) => a.task?.tipo === 'fundir'));
@@ -1245,7 +1294,7 @@ function renderFazenda(sc, arg) {
   farmSync = sync;
   let lastSpark = g.brilhos;
   farmSparkSync = () => { if (g.brilhos !== lastSpark) { lastSpark = g.brilhos; farm.setSparkles(g.brilhos); } };
-  cleanup = () => { closeMenu(); document.body.classList.remove('farm-editing'); kidSpot[r.id] = [farm.kidPos.x, farm.kidPos.z]; unclass(); cv.removeEventListener('pointerdown', pd); window.removeEventListener('pointermove', pm); window.removeEventListener('pointerup', pu); window.removeEventListener('pointercancel', pu); cv.removeEventListener('wheel', wheel); farmSync = null; farmSparkSync = null; farmApi = null; };
+  cleanup = () => { stopRace(); closeMenu(); document.body.classList.remove('farm-editing'); kidSpot[r.id] = [farm.kidPos.x, farm.kidPos.z]; unclass(); cv.removeEventListener('pointerdown', pd); window.removeEventListener('pointermove', pm); window.removeEventListener('pointerup', pu); window.removeEventListener('pointercancel', pu); cv.removeEventListener('wheel', wheel); farmSync = null; farmSparkSync = null; farmApi = null; };
   farmApi = { farm, openBuild, openEdit, region: r }; window.__farm = farm; // ajuda nos testes
   // soneca na caminha e banho no chuveiro: o bicho ganha experiência / carinho
   farm.onPetAct = (uid, tipo) => { const a = S().amigos.find((x) => x.uid === uid); if (!a) return; if (tipo === 'dormir-fim') { G.amigoAddXp(a, 3); G.save(); } if (tipo === 'banho-fim') { a.carinho = (a.carinho || 0) + 1; G.amigoAddXp(a, 2); G.save(); } };

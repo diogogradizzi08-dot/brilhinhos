@@ -163,7 +163,7 @@ export function bossOf(rid) {
   const tl = teamLevel(); const rars = tl >= 18 ? ['lendario', 'epico'] : tl >= 10 ? ['epico'] : ['raro'];
   const fams = FAMILIES.filter((f) => f.el === reg.el && !f.fusao && !f.tema && rars.includes(f.rar));
   const f = fams[c.vezes % fams.length] || FAMILIES.find((x) => x.el === reg.el); const stage = tl >= 9 ? 2 : 1;
-  const nivel = clamp(Math.round(teamLevel() + worldBonus(rid) * 0.5 + c.vezes), 3, 40);
+  const nivel = clamp(Math.round(teamLevel() + worldBonus(rid) * 0.5 + Math.min(5, c.vezes)), 3, 40);
   // o desafio final: ele fica no último lote e só luta quando TODOS os lotes da fazendinha estiverem abertos
   const abertos = S().regioes[rid].zonas.length, faltam = Math.max(0, ALL_ZONES.length - abertos);
   return { id: 'chefe-' + rid, chefe: true, trancado: faltam > 0, faltam, nomeChefe: BOSS_NAMES[reg.el] || 'Chefe', sp: f.id * 3 + stage, nivel, shiny: false, seed: 4242 + c.vezes, ate: Infinity, boost: 1 + c.vezes * 0.03 };
@@ -214,6 +214,8 @@ export const dodgeWindow = (b) => clamp(0.24 * (eff(b.me, 'vel') / Math.max(1, e
 export const dodgeQuality = (off, win) => (Math.abs(off) <= win ? 2 : Math.abs(off) <= win * 2 ? 1 : 0);
 // o selvagem também desvia de vez em quando, mais se for rápido (de 3% a 15%)
 export const wildDodge = (b) => clamp(0.05 + (eff(b.wild, 'vel') / Math.max(1, eff(b.me, 'vel')) - 1) * 0.1, 0.03, 0.15);
+// nenhum golpe do outro derruba de uma vez um bicho com a vida cheia: tira no máximo esta parte da vida total
+export const MAX_GOLPE = { selvagem: 0.5, chefe: 0.7 };
 function hit(b, who, moveId, desvio = 0) {
   const att = who === 'me' ? b.me : b.wild, def = who === 'me' ? b.wild : b.me; const m = MOVES[moveId];
   if (m.rec) att.rec[moveId] = m.rec + 1;
@@ -224,7 +226,7 @@ function hit(b, who, moveId, desvio = 0) {
   if (desvio === 2) { ev.desviou = true; if (who === 'wild') b.me.folego = DODGE_REST + 1; b.log.push(ev); return ev; }
   if (rnd() * 100 >= m.prec) { ev.errou = true; b.log.push(ev); return ev; }
   if (m.tipo === 'debuff') { def.mods[m.stat] = { mult: m.mult, t: m.turnos }; Object.assign(ev, { efeito: 'debuff', stat: m.stat }); b.log.push(ev); return ev; }
-  const d = damage(att, def, moveId); if (desvio === 1) { d.dmg = Math.max(1, Math.round(d.dmg / 2)); d.raspao = true; } def.hp = Math.max(0, def.hp - d.dmg);
+  const d = damage(att, def, moveId); if (who === 'wild') d.dmg = Math.min(d.dmg, Math.max(1, Math.floor(def.max * (b.chefe ? MAX_GOLPE.chefe : MAX_GOLPE.selvagem)))); if (desvio === 1) { d.dmg = Math.max(1, Math.round(d.dmg / 2)); d.raspao = true; } def.hp = Math.max(0, def.hp - d.dmg);
   Object.assign(ev, d); b.log.push(ev); return ev;
 }
 function tickRec(f) { if (f.folego > 0) f.folego--; for (const k in f.rec) if (f.rec[k] > 0) f.rec[k]--; for (const k in f.mods) { if (--f.mods[k].t <= 0) delete f.mods[k]; } }

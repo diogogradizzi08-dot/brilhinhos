@@ -213,4 +213,17 @@ ok(G.mix(['enfeite', 'enfeite', 'trevo']) && !D.isSeasonal(G.S.amigos[1].sp), 'f
   ok(r2.ped === 20 && r2.w.filter((e) => e.desviou && !e.dmg).length === 20, 'desvio perfeito não leva dano e pede 1 turno de fôlego: ' + r2.ped);
   ok(r0.ped === 40 && r1.w.every((e) => e.raspao) && media(r1) < media(r0) * 0.75, 'de raspão leva metade');
   ok(B.dodgeQuality(0, 0.2) === 2 && B.dodgeQuality(-0.3, 0.2) === 1 && B.dodgeQuality(0.5, 0.2) === 0, 'a hora certa do toque'); }
+{ // ninguém cai com um golpe só, e os selvagens fortes demais da versão antiga vão embora
+  const { FAMILIES: FF } = await import('../js/data.js'), GG = await import('../js/game.js'), BB = await import('../js/battle.js'), WW = await import('../js/world.js');
+  GG.setState(GG.newState()); GG.S.regioes.floresta.aberta = true; GG.S.regioes.floresta.zonas = [...WW.ALL_ZONES];
+  const fraco = GG.adopt(FF.find((f) => f.el === 'agua').id * 3, false, 3).amigo;
+  const velho = { ...BB.makeWild('floresta'), nivel: 30, ate: Date.now() + 1e7 }; let caiu = 0, golpes = 0;
+  for (let i = 0; i < 300; i++) {
+    GG.S.selvagens = { floresta: [velho] }; const b = BB.startBattle('floresta', i % 2 ? velho.id : 'chefe-floresta', fraco.uid);
+    BB.turn(b, { tipo: 'golpe', id: b.me.moves[0] }); if (b.log.some((e) => e.quem === 'wild' && e.dmg)) golpes++; if (b.me.hp <= 0) caiu++;
+  }
+  if (caiu || golpes < 100) { fail++; console.log('FALHA um golpe só derrubou', caiu, 'de', golpes); }
+  GG.S.selvagemDesde = { floresta: Date.now() }; BB.spawnWilds('floresta');
+  if (BB.wildsIn('floresta').some((w) => w.id === velho.id)) { fail++; console.log('FALHA selvagem nível 30 ficou no mapa de uma equipe nível 3'); }
+}
 console.log(fail ? `${fail} FALHA(S)` : 'tudo certo');

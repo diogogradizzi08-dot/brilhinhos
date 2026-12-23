@@ -399,3 +399,4 @@ companheiros, apelidos e o guia Raiozinho nos primeiros passos.
 - O selvagem também desvia às vezes (3% a 15%, pela velocidade).
 - O turno virou um gerador (`turnSteps`) que para antes do golpe e espera a resposta; `turn` continua resolvendo tudo de uma vez para testes e simulação.
 - **Boquinha para todos** (`smile`): borboleta, joaninha, trilobita, água-viva, polvo, amonite, peixe e arraia ganharam sorriso (eram os que não tinham boca).
+- **Ninguém cai com um golpe só** (`MAX_GOLPE`): um golpe do selvagem tira no máximo 50% da vida total, o do chefe 70%. O chefe sobe no máximo 5 níveis com as revanches.
